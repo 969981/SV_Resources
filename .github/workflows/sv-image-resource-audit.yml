@@ -5,6 +5,7 @@ on:
       - 'scripts/resource_pipeline/SV*Core.py'
       - 'scripts/resource_pipeline/SVImageResourceAudit.py'
       - 'tests/test_sv_image_resource_audit.py'
+      - 'tests/test_sv_complete_resource_core.py'
       - '.github/workflows/sv-image-resource-audit.yml'
   workflow_dispatch:
 permissions:
@@ -21,6 +22,7 @@ jobs:
           sparse-checkout: |
             /scripts/resource_pipeline/
             /tests/test_sv_image_resource_audit.py
+            /tests/test_sv_complete_resource_core.py
             /Unpack/4.0.0/romfs/arc/data.trpfs/_index/export.jsonl
             /Unpack/4.0.0/romfs/arc/data.trpfs/_index/batches/
             /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/tex/icon_ribbon/icon_ribbon_001/
@@ -29,7 +31,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Synthetic tests
-        run: python -m unittest discover -s tests -p test_sv_image_resource_audit.py -v
+        run: |
+          python -m unittest discover -s tests -p test_sv_image_resource_audit.py -v
+          python -m unittest discover -s tests -p test_sv_complete_resource_core.py -v
       - name: Audit native manifests and actual ribbon sample
         run: |
           python -m scripts.resource_pipeline.SVImageResourceAudit --root Unpack/4.0.0/romfs/arc/data.trpfs --out "${RUNNER_TEMP}/sv-image-audit" --expected-native 408641 --verify-local --prefix appli/tex/icon_ribbon/icon_ribbon_001
@@ -39,10 +43,25 @@ jobs:
           r=json.loads(p.read_text())
           assert r["image_status"].get("PNG_STRUCTURE_VERIFIED",0)>=1,r
           PY
+      - name: Generate standard delivery snapshot and verify bidirectional join
+        run: |
+          python -m scripts.resource_pipeline.SVCompleteResourceCore --root Unpack/4.0.0/romfs/arc/data.trpfs --out "${RUNNER_TEMP}/SVCompleteResources" --expected-native 408641 --prefix appli/tex/icon_ribbon/icon_ribbon_001
+          python - <<'PY'
+          import json,sqlite3,os,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"SVCompleteResources"
+          s=json.loads((root/"manifest.json").read_text())
+          assert s["native_count"]==408641 and s["exported_images"]>=1 and not s["complete"],s
+          with sqlite3.connect(root/"SVResourceDatabase/catalog.sqlite") as c:
+              row=c.execute("SELECT a.output_path,n.source_path FROM asset a JOIN native_resource n USING(source_id)").fetchone()
+              assert row and (root/row[0]).is_file() and row[1].endswith("icon_ribbon_001.bntx"),row
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: sv-image-audit
-          path: ${{ runner.temp }}/sv-image-audit/
+          path: |
+            ${{ runner.temp }}/sv-image-audit/
+            ${{ runner.temp }}/SVCompleteResources/SVResourceDatabase/
+            ${{ runner.temp }}/SVCompleteResources/manifest.json
           if-no-files-found: warn
           retention-days: 14
