@@ -30,3 +30,31 @@ dotnet run --no-build -c Release --project tools/SV.BntxExport/SV.BntxExport.csp
 
 ## 验收边界
 本次实现不是全量 PNG 转换。需 CI 验收多纹理导出及真实业务关联，随后将每个嵌套成员的纹理 ordinal 与 parent/member-chain 接入标准交付库；对全量 BNTX、UI 封包运行批处理并审计未解码项。Ribbon/Mark 语义、道具补零原生选择器、异色规则和 PKHeX gender 仍需独立证据。不得将候选映射或同尺寸 PNG 宣称为原版像素完全一致。原始 RomFS 和 pinned upstream 不变。
+
+
+## SV-I01–09 批处理与标准交付接入（2026-11-28）
+
+PR #108 初次批处理 run 46101675400 的已完成任务：sample 21/21 PNG、ribbons 113/113 PNG、UI 953/953 SARC，32958 成员、24054 嵌套纹理结构记录。pokemon/items 在本次查验时仍运行中。两项其他 CI 的同源错误是 SARC BOM 字典键使用 bytearray，已修为 bytes；新提交的 CI 仍需验收。
+
+新增 SVImageBatchCatalog，按 source_id + 完整 member_chain + ordinal 建立 native_image_member / native_image_texture；PNG 文件、尺寸、CRC、SHA256 复验后才写 asset/images。UI 结构记录没有 PNG 时 resource_id 保持 NULL。批次 scope、清单来源及计数不符时拒绝导入；标准目录原子发布。source_mapping 仅向已确认的独立单纹理容器传播，不把一个容器级业务 ID 扩散到全部图集成员。
+
+本地运行（Windows；flatc 与 .NET10 已安装；所有输出目录必须不存在）：
+
+```powershell
+$root = "Unpack/4.0.0/romfs/arc/data.trpfs"
+dotnet build tools/SV.BntxExport/SV.BntxExport.csproj -c Release
+$exe = "tools/SV.BntxExport/bin/Release/net10.0-windows/SV.BntxExport.exe"
+foreach ($g in @("sample","pokemon","items","ribbons","ui")) {
+    python -m scripts.resource_pipeline.SVImageBatchExport --root $root --out "../SVBatch/$g" --group $g --decoder $exe
+    if ($LASTEXITCODE -ne 0) { throw "Batch failed: $g" }
+}
+python -m scripts.resource_pipeline.SVCompleteResourceCore --root $root --out ../SVCompleteResources --expected-native 408641 --native-mappings --batch-root ../SVBatch/sample --batch-root ../SVBatch/pokemon --batch-root ../SVBatch/items --batch-root ../SVBatch/ribbons --batch-root ../SVBatch/ui
+```
+
+### 尚未闭合的语义证据
+
+- SV-I06：IconName 精确路径映射与四位补零候选分别保留。需找到 ELF 中 IconName 到资源路径的实际 formatter/selector，并验证有前导零、无前导零及特殊名称；不能仅以存在同名 PNG 提升置信等级。
+- SV-I07：113 张缎带证章 PNG 结构通过，不代表 113 个 PKHeX RibbonIndex。需原生 ID 到纹理名的表/选择器证据，区分 ribbon、mark、dummy 及 UI 基底。
+- SV-I08：保留 Species/Form/GenderRaw 和 icon/icon_big 候选；不得将 raw gender 直接强制转换成 PKHeX Gender，也不得由文件名直接推断 shiny。需选择器及普通/异色/性别分支证据。
+- PKHeX 兼容层仍需 pinned revision 的实际索引与语义对照；当前原生业务映射不能冒充 PKHeX ID。
+- SV-I09：已提交标准导入器、合成回归测试及实际 batch 导入 CI；实际新一轮验收尚未完成。UI 全量 PNG 解码和像素独立对照未完成，整体 complete 仍为 false。
