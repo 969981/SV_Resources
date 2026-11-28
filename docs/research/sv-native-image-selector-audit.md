@@ -51,3 +51,14 @@ Ghidra 地址差值修正为 0x100000：原生 RVA 0092C640 -> Ghidra 00A2C640�
 Catalog 双版本反编译证据：00A2BD98 -> 011554AC -> 01157E38；01156FB0 将 /icon 句柄写入 builder+0x190。01157E38:175–197,1038 读取 species u16、form u16、gender u8，key = species | form<<16 | (gender_raw&1)<<32；1041–1088 对 icon_path 插入 /icon；1129–1136 保存条目 +0x138/+0x140/+0x148/+0x150 字段。011554AC 的 pm1120 四条特殊路径对应 local_24 key 4–7，不推断通用异色。01769F14 -> 0176ACDC -> 0176D374 是 UikitPokeIcon 注册链，不是已确认选择器；继续追 0176D574。02112F54 的 ItemData bin/bfbs 加载接收对象为 +0x1B30/+0x1B70，继续追 getter。
 
 新增 SVNativeImageSelectorFocus.py，双版本核验八个原始 ADRP+ADD 锚点、17 个目标函数 B/BL 及 C 调用行；最近入口仅候选。新 CI 待验收；无完整 Ribbon、shiny、gender fallback 或大小图标运行时证据，不升级数据库映射。
+
+
+## R3：Catalog 记录与 Uikit 注册描述符（2026-11-28）
+
+Focus CI 46102794902 三项成功；双版本各 8 个原始锚点、254 个 B/BL、231 个 C 调用佐证、5 个字段证据。两个 Focus artifacts 15246407664 / 15246223016 已读取。011554AC -> 01157E38 的 BL 位于 Ghidra 01155630（word 94000a02）；0176D374 -> 0176D574 的 BL 位于 0176D414（word 94000058）；两版一致。完整函数边界仍依赖 Ghidra 入口近邻候选。
+
+双版本 C 直接检查：01159C50 分配 0x158 对齐 8，0115B23C 复制记录尾部 qwords 0x27–0x2A（+0x138–0x150）；对 +0x150 指针调用 vtable +0x18 增引用，旧值及 0115A7D0 析构调用 +0x20。01159BB0 将 base prefix 与相对路径拼接，调用 00CF9768 创建字符串句柄，不是 PNG 解码。Catalog map 节点分配 0x170，返回数据起点与节点头应区分。
+
+0176D574 分配 0xB0 对齐 0x10，调用 0176D6D0(node+0x10,param_4,param_5)。0176D6D0 复制描述符前四个 qword、持有引用，在描述符+0x20/+0x28/+0x30/+0x38 写 LAB_0214ACD0/02B2D8F0/02B2D8F4/02B2D900，并在 +0x40 保存捕获的 param_3[0]。换算 node 偏移为 +0x30/+0x38/+0x40/+0x48/+0x50。四个 LAB 均未找到独立 C 文件；不能推定哪一个是实际图标生成回调。节点与 Catalog 之间尚无直接证据。
+
+新增 SVNativeImageConsumerAudit.py，按固定 SHA 扫描 Catalog 全局 047D8940/48、Uikit registry 全局 047DD008/10、注册 hash、四个标签及组合键/字段候选；读取标签原始 32 字节窗口和相关 B/BL。产物 callback-code-windows.jsonl、consumer-candidates.jsonl、direct-branches.jsonl、summary.json。偏移文本匹配只为候选，不升级映射。新 CI 待验收。
