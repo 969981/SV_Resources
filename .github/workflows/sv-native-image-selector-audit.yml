@@ -6,6 +6,8 @@ on:
       - 'scripts/resource_pipeline/SVNativeImageSelectorFocus.py'
       - 'scripts/resource_pipeline/SVNativeImageConsumerAudit.py'
       - 'scripts/resource_pipeline/SVNativeCatalogQueryAudit.py'
+      - 'scripts/resource_pipeline/SVNativeIconUIAudit.py'
+      - 'tests/test_sv_native_icon_ui_audit.py'
       - 'tests/test_sv_native_catalog_query_audit.py'
       - 'tests/test_sv_native_image_consumer_audit.py'
       - 'tests/test_sv_native_image_selector_audit.py'
@@ -32,11 +34,25 @@ jobs:
             /tests/test_sv_native_image_selector_audit.py
             /tests/test_sv_native_image_consumer_audit.py
             /tests/test_sv_native_catalog_query_audit.py
+            /tests/test_sv_native_icon_ui_audit.py
             /Unpack/4.0.0/exefs/${{ matrix.game }}/${{ matrix.game }}.elf
             /Unpack/4.0.0/exefs/${{ matrix.game }}/ghidra12.2/c/
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Icon UI display index regression
+        run: python -m unittest discover -s tests -p test_sv_native_icon_ui_audit.py -v
+      - name: Install pinned ARM64 disassembler
+        run: python -m pip install capstone==5.0.3
+      - name: Disassemble callback and icon Getter callsites
+        run: python -m scripts.resource_pipeline.SVNativeIconUIAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-icon-ui"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-icon-ui-${{ matrix.game }}
+          path: ${{ runner.temp }}/sv-icon-ui/
+          if-no-files-found: error
+          retention-days: 14
       - name: Synthetic address and caller regression
         run: python -m unittest discover -s tests -p test_sv_native_image_selector_audit.py -v
       - name: Scan pinned original ELF and Ghidra functions
