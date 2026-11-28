@@ -91,3 +91,14 @@ Actions 46103336278 三项全部成功。实际下载双版 artifact 15246199444
 旧的两版 callback-code-windows.jsonl 只包含 0214ACE8 的首两条字（a9ba7bfd / a9016ffc）；没有完整回调体，不能从这两条确认业务行为。GitHub 默认分支搜索没有返回 Getter 调用者。新增 SVNativeIconUIAudit.py：原始 ELF SHA 检查，Capstone 5.0.3 固定版本，提取 0214ACE8 的 0x200 字节窗口（不保证函数边界），按真实 B/BL 目标扫描 00A65EBC、013F728C、00A9E0EC、00F51454、0214ACE8；保存每个调用点前后指令、C 文本引用上下文和 SHA。合成测试覆盖 Personal code、gender、both、低位 flag 的全部定义域组合。工作流将这一步移至全量扫描前，以便尽早取得关键产物。
 
 生成 callback-disassembly.jsonl、getter-callsite-disassembly.jsonl、getter-c-consumers.jsonl、summary.json。下一阶段必须依据真实 artifact 核实 X0 返回值之后的数据流、回调内分支目标及纹理加载参数；当前新 CI 未验收，未升级正式映射，不宣称已闭合 Catalog/UI。
+
+
+## R6：DrawData Variant Key 与资源请求消费者（2026-11-28）
+
+PR #108 head 0c1cb56 九个工作流均通过。Actions 46104202539 三项成功；实际下载 15247165549 / 15246901305（UI）和 15247410091 / 15246703403（Catalog Query）。双版 UI 指令及 callsite JSONL 字节一致：128 回调指令，14 直接分支（00A65EBC=5、00A9E0EC=1、00F51454=1、013F728C=6、0214ACE8=1），8 个 C 消费者函数。Query 各 51 分支、31 候选、19 全局引用函数、4 回调前缀。尚无实机证据。
+
+00A65EBC：00A4DEF4 调用后 00A4DF20 STP W8,W0,[X19,#0x24] 写 +0x28；00A6554C 调用后 00A65554 MOV W1,W0 返回变体键；00A657D0 / 00A65858 / 00A65BF0 是 00A655BC 中的构建/查找调用。00A655BC:86–100、150–165、287–310 及原生诊断 GetDrawDataArray / pokedex_data_property.cpp 证明变体键用于图鉴 16-byte DrawData 记录比较。00A6608C 确认 vector 以 0x10 为步长复制/追加。记录 +0x00 species u32、+0x04 form u32、+0x08 variant u32、+0x0C extra u32（语义未知）。Species 0x365 有 extra=0..6 的扩展记录，0x385 form=1 有 odd variant 过滤；保留 raw ID。00A655BC 在 +0x00 写匹配位置（u8），未命中回退 0；该位置不同于 0..7 variant key。00A65EBC 不是已证明的 BNTX ordinal 或动画状态；low bit 来源仍需独立追踪。
+
+013F728C -> 01DC0D88/01DC3390/01DC43F8 -> 00CF9884 字符串句柄 -> 01DC1B80。后者先 0181E6B8 比较路径 hash，必要时 014ACDD4 重置旧请求；再 011A6B30 规范化 data/ 路径并构建描述符，按 DAT_04836760 +0x2A0/+0x2A8 的指针数组选对象，调用 010614BC(object,descriptor,0)。010614BC 对路径 hash 与 mode 比较并更新对象 +0x40 指向的 pending 描述符；对象 +0xA0/+0xA4/+0x1E4 参与请求状态。014E6800 也进入 0181E6B8/010614BC。未证明实际 BNTX 解码、材质或纹理绑定。00A655BC/00A6608C/00A4DBBC/01DC1B80/010614BC/011A6B30/014E6800 双版 C 函数体完全相同（排除前四行版本头）。
+
+0214ACE8 真实 128 条指令中 0214AD1C BL 0104B474（查找对象），0214AD84 BL 0104C208（复制容器），0214ADD8..0214AE10 FNV-1a64 字符串 hash，随后按 bucket 数及 key 查找；条件分支可至 0214C4E4，原 0x200 窗口不足以闭合 CFG。暂未找到与 00A65EBC 的直接数据流。后续应扩大有界 CFG、追 010614BC pending 请求消费者以及 DrawData +0x08/+0x0C 的最终绘制入口。不得晋升纹理 ordinal 映射或宣称 UI parity。
