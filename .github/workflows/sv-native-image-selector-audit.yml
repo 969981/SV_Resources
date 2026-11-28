@@ -5,6 +5,8 @@ on:
       - 'scripts/resource_pipeline/SVNativeImageSelectorAudit.py'
       - 'scripts/resource_pipeline/SVNativeImageSelectorFocus.py'
       - 'scripts/resource_pipeline/SVNativeImageConsumerAudit.py'
+      - 'scripts/resource_pipeline/SVNativeCatalogQueryAudit.py'
+      - 'tests/test_sv_native_catalog_query_audit.py'
       - 'tests/test_sv_native_image_consumer_audit.py'
       - 'tests/test_sv_native_image_selector_audit.py'
       - 'scripts/reference/Export-SVPKHeXImageIds.cs'
@@ -29,6 +31,7 @@ jobs:
             /scripts/resource_pipeline/
             /tests/test_sv_native_image_selector_audit.py
             /tests/test_sv_native_image_consumer_audit.py
+            /tests/test_sv_native_catalog_query_audit.py
             /Unpack/4.0.0/exefs/${{ matrix.game }}/${{ matrix.game }}.elf
             /Unpack/4.0.0/exefs/${{ matrix.game }}/ghidra12.2/c/
       - uses: actions/setup-python@v5
@@ -40,6 +43,17 @@ jobs:
         run: python -m scripts.resource_pipeline.SVNativeImageSelectorAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-selectors"
       - name: Consumer discovery regression
         run: python -m unittest discover -s tests -p test_sv_native_image_consumer_audit.py -v
+      - name: Catalog query fallback regression
+        run: python -m unittest discover -s tests -p test_sv_native_catalog_query_audit.py -v
+      - name: Verify query callers and native callback prefixes
+        run: python -m scripts.resource_pipeline.SVNativeCatalogQueryAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-query"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-catalog-query-${{ matrix.game }}
+          path: ${{ runner.temp }}/sv-query/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Trace callback labels and Catalog consumers
         run: python -m scripts.resource_pipeline.SVNativeImageConsumerAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-consumer"
       - uses: actions/upload-artifact@v4
