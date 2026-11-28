@@ -87,7 +87,8 @@ class BatchCatalogTest(unittest.TestCase):
                 result=build(root,out,1,batch_roots=[batchroot])
                 self.assertEqual(result["exported_images"],1)
                 self.assertEqual(result["batch_import"]["native_textures"],1)
-                with sqlite3.connect(out/"SVResourceDatabase/catalog.sqlite") as db:
+                from contextlib import closing
+                with closing(sqlite3.connect(out/"SVResourceDatabase/catalog.sqlite")) as db:
                     row=db.execute("""SELECT n.source_path,a.output_path,t.name,m.member_chain FROM native_image_texture t
                         JOIN native_image_member m USING(member_id) JOIN native_resource n USING(source_id)
                         JOIN asset a ON a.resource_id=t.resource_id""").fetchone()
