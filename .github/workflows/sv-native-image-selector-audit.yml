@@ -1,0 +1,171 @@
+name: SV native image selector research (SV-I14–17)
+on:
+  pull_request:
+    paths:
+      - 'scripts/resource_pipeline/SVNativeImageSelectorAudit.py'
+      - 'scripts/resource_pipeline/SVNativeImageSelectorFocus.py'
+      - 'scripts/resource_pipeline/SVNativeImageConsumerAudit.py'
+      - 'scripts/resource_pipeline/SVNativeCatalogQueryAudit.py'
+      - 'scripts/resource_pipeline/SVNativeIconUIAudit.py'
+      - 'scripts/resource_pipeline/SVNativeDrawRequestAudit.py'
+      - 'scripts/resource_pipeline/SVNativeRequestStateWriterAudit.py'
+      - 'scripts/resource_pipeline/SVNativeDrawDataDisplayAudit.py'
+      - 'tests/test_sv_native_drawdata_display_audit.py'
+      - 'tests/test_sv_native_request_state_writer_audit.py'
+      - 'tests/test_sv_native_draw_request_audit.py'
+      - 'tests/test_sv_native_icon_ui_audit.py'
+      - 'tests/test_sv_native_catalog_query_audit.py'
+      - 'tests/test_sv_native_image_consumer_audit.py'
+      - 'tests/test_sv_native_image_selector_audit.py'
+      - 'scripts/reference/Export-SVPKHeXImageIds.cs'
+      - '.github/workflows/sv-native-image-selector-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [scarlet_main, violet_main]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/resource_pipeline/
+            /tests/test_sv_native_image_selector_audit.py
+            /tests/test_sv_native_image_consumer_audit.py
+            /tests/test_sv_native_catalog_query_audit.py
+            /tests/test_sv_native_icon_ui_audit.py
+            /tests/test_sv_native_draw_request_audit.py
+            /tests/test_sv_native_request_state_writer_audit.py
+            /tests/test_sv_native_drawdata_display_audit.py
+            /Unpack/4.0.0/exefs/${{ matrix.game }}/${{ matrix.game }}.elf
+            /Unpack/4.0.0/exefs/${{ matrix.game }}/ghidra12.2/c/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Icon UI display index regression
+        run: python -m unittest discover -s tests -p test_sv_native_icon_ui_audit.py -v
+      - name: Install pinned ARM64 disassembler
+        run: python -m pip install capstone==5.0.3
+      - name: Draw request CFG regression
+        run: python -m unittest discover -s tests -p test_sv_native_draw_request_audit.py -v
+      - name: State writer decoder regression
+        run: python -m unittest discover -s tests -p test_sv_native_request_state_writer_audit.py -v
+      - name: Scan native slot and state writers
+        run: python -m scripts.resource_pipeline.SVNativeRequestStateWriterAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-state-writers"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-state-writers-${{ matrix.game }}
+          path: ${{ runner.temp }}/sv-state-writers/
+          if-no-files-found: error
+          retention-days: 14
+      - name: DrawData selection regression
+        run: python -m unittest discover -s tests -p test_sv_native_drawdata_display_audit.py -v
+      - name: Trace selected DrawData display consumers
+        run: python -m scripts.resource_pipeline.SVNativeDrawDataDisplayAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-draw-display"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-draw-display-${{ matrix.game }}
+          path: ${{ runner.temp }}/sv-draw-display/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Trace request descriptor consumers and DrawData callers
+        run: python -m scripts.resource_pipeline.SVNativeDrawRequestAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-draw-request"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sv-draw-request-${{ matrix.game }}
+          path: ${{ runner.temp }}/sv-draw-request/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Disassemble callback and icon Getter callsites
+        run: python -m scripts.resource_pipeline.SVNativeIconUIAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-icon-ui"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-icon-ui-${{ matrix.game }}
+          path: ${{ runner.temp }}/sv-icon-ui/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Synthetic address and caller regression
+        run: python -m unittest discover -s tests -p test_sv_native_image_selector_audit.py -v
+      - name: Scan pinned original ELF and Ghidra functions
+        run: python -m scripts.resource_pipeline.SVNativeImageSelectorAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-selectors"
+      - name: Consumer discovery regression
+        run: python -m unittest discover -s tests -p test_sv_native_image_consumer_audit.py -v
+      - name: Catalog query fallback regression
+        run: python -m unittest discover -s tests -p test_sv_native_catalog_query_audit.py -v
+      - name: Verify query callers and native callback prefixes
+        run: python -m scripts.resource_pipeline.SVNativeCatalogQueryAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-query"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-catalog-query-${{ matrix.game }}
+          path: ${{ runner.temp }}/sv-query/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Trace callback labels and Catalog consumers
+        run: python -m scripts.resource_pipeline.SVNativeImageConsumerAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-consumer"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-image-consumers-${{ matrix.game }}
+          path: ${{ runner.temp }}/sv-consumer/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Verify focused anchors and direct ARM64 branch targets
+        run: python -m scripts.resource_pipeline.SVNativeImageSelectorFocus --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-selector-focus"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-selector-focus-${{ matrix.game }}
+          path: ${{ runner.temp }}/sv-selector-focus/
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-image-selectors-${{ matrix.game }}
+          path: ${{ runner.temp }}/sv-selectors/
+          if-no-files-found: warn
+          retention-days: 14
+  pkhex-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/reference/Export-SVPKHeXImageIds.cs
+      - uses: actions/checkout@v4
+        with:
+          repository: kwsch/PKHeX
+          ref: 96e33e7432d900e5345afdfd117eabfac43f5bbd
+          path: pkhex-reference
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and execute pinned PKHeX reference exporter
+        shell: bash
+        run: |
+          test "$(git -C pkhex-reference rev-parse HEAD)" = "96e33e7432d900e5345afdfd117eabfac43f5bbd"
+          dotnet new console --framework net10.0 --output "$RUNNER_TEMP/Exporter"
+          dotnet add "$RUNNER_TEMP/Exporter/Exporter.csproj" reference "$GITHUB_WORKSPACE/pkhex-reference/PKHeX.Core/PKHeX.Core.csproj"
+          cp scripts/reference/Export-SVPKHeXImageIds.cs "$RUNNER_TEMP/Exporter/Program.cs"
+          dotnet run --project "$RUNNER_TEMP/Exporter/Exporter.csproj" -c Release -- "$RUNNER_TEMP/sv-pkhex-reference"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sv-pkhex-image-reference
+          path: ${{ runner.temp }}/sv-pkhex-reference/
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,159 @@
+name: SV native image mapping and UI archives
+on:
+  pull_request:
+    paths:
+      - 'scripts/resource_pipeline/SV*Mapping.py'
+      - 'scripts/resource_pipeline/SVUIArchiveCore.py'
+      - 'scripts/resource_pipeline/SVRibbonMarkAudit.py'
+      - 'scripts/resource_pipeline/SVCompleteResourceCore.py'
+      - 'tests/test_sv_image_native_mapping.py'
+      - '.github/workflows/sv-image-native-mapping.yml'
+      - 'tools/SV.BntxExport/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-mapping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/resource_pipeline/
+            /tests/test_sv_image_native_mapping.py
+            /tools/PokeDocs/SV/Flatbuffers/resources/
+            /tools/pkNX/FlatBuffers/SV/
+            /Unpack/4.0.0/romfs/arc/data.trpfs/_index/export.jsonl
+            /Unpack/4.0.0/romfs/arc/data.trpfs/_index/batches/
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/pokemon/catalog/catalog/poke_resource_table.trpmcatalog
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/world/data/item/itemdata/itemdata_array.bin
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/data/bag/bag_pp_00.arc
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/data/status/status_poke_ribbon_00.arc
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/pokemon/data/pm0184/pm0184_00_00/icon/
+            /Unpack/4.0.0/romfs/arc/data.trpfs/converted/pokemon/data/pm0184/pm0184_00_00/icon/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install flatc
+        run: sudo apt-get update && sudo apt-get install -y flatbuffers-compiler
+      - name: Synthetic mapping and container tests
+        run: python -m unittest discover -s tests -p test_sv_image_native_mapping.py -v
+      - name: Decode and resolve native catalogs
+        run: |
+          ROOT=Unpack/4.0.0/romfs/arc/data.trpfs
+          python -m scripts.resource_pipeline.SVPokemonIconMapping --root "$ROOT" --out "$RUNNER_TEMP/sv-native-image"
+          python -m scripts.resource_pipeline.SVItemIconMapping --root "$ROOT" --out "$RUNNER_TEMP/sv-native-image"
+          python -m scripts.resource_pipeline.SVRibbonMarkAudit --root "$ROOT" --out "$RUNNER_TEMP/sv-native-image"
+          python - <<'PY'
+          import csv,json,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"sv-native-image"
+          s=json.loads((p/"pokemon-catalog-summary.json").read_text())
+          assert s["entries"]==1012,s
+          assert s["counts"].get("icon:NATIVE_CATALOG_REFERENCE",0)>0,s
+          with (p/"PokemonIconMapping.csv").open() as f:
+              assert any(r["species_id"]=="908" and "pm1012/" in r["source_path"] and r["evidence"]=="NATIVE_CATALOG_REFERENCE" for r in csv.DictReader(f))
+          i=json.loads((p/"item-icon-summary.json").read_text())
+          assert i["entries"]==1148 and i["ball_rows"]==28,i
+          assert i["counts"].get("NATIVE_ITEM_ICON_REFERENCE",0)+i["counts"].get("CANDIDATE_ZERO_PAD",0)>0,i
+          PY
+      - name: Populate native mappings in standard delivery databases
+        run: |
+          python -m scripts.resource_pipeline.SVCompleteResourceCore --root Unpack/4.0.0/romfs/arc/data.trpfs --out "$RUNNER_TEMP/SVCompleteResources-native" --expected-native 408641 --prefix pokemon/data/pm0184/pm0184_00_00/icon --native-mappings
+          python - <<'PY'
+          import os,pathlib,sqlite3,json
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"SVCompleteResources-native"
+          s=json.loads((root/"manifest.json").read_text())
+          assert s["confirmed_business_mappings"]>0 and s["exported_images"]>=1,s
+          with sqlite3.connect(root/"SVResourceDatabase/catalog.sqlite") as c:
+              r=c.execute("SELECT a.output_path,n.source_path FROM business_mapping b JOIN asset a USING(resource_id) JOIN native_resource n USING(source_id) WHERE b.namespace='sv.native_pokemon.icon' AND b.business_id='184:0:0' AND b.evidence_level='CONFIRMED'").fetchone()
+              assert r and (root/r[0]).is_file(),r
+          PY
+      - name: Audit real UI archives and BNTX texture names
+        run: |
+          ROOT=Unpack/4.0.0/romfs/arc/data.trpfs
+          python -m scripts.resource_pipeline.SVUIArchiveCore --root "$ROOT" --out "$RUNNER_TEMP/sv-native-image/bag" --prefix appli/data/bag/bag_pp_00.arc
+          python -m scripts.resource_pipeline.SVUIArchiveCore --root "$ROOT" --out "$RUNNER_TEMP/sv-native-image/ribbon" --prefix appli/data/status/status_poke_ribbon_00.arc
+          python -m scripts.resource_pipeline.SVUIArchiveCore --root "$ROOT" --out "$RUNNER_TEMP/sv-native-image/pokemon" --prefix pokemon/data/pm0184/pm0184_00_00/icon
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-native-image-mapping
+          path: |
+            ${{ runner.temp }}/sv-native-image/
+            ${{ runner.temp }}/SVCompleteResources-native/SVResourceDatabase/
+            ${{ runner.temp }}/SVCompleteResources-native/manifest.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  multi-bntx:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/resource_pipeline/
+            /tools/SV.BntxExport/
+            /tools/gftool/NxMiddleware/BnTxx/
+            /Unpack/4.0.0/romfs/arc/data.trpfs/_index/export.jsonl
+            /Unpack/4.0.0/romfs/arc/data.trpfs/_index/batches/
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/data/bag/bag_pp_00.arc
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/data/status/status_poke_ribbon_00.arc
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build pinned-source decoder
+        run: dotnet build tools/SV.BntxExport/SV.BntxExport.csproj -c Release
+      - name: Extract verified members and validate every decoded texture
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json,os,pathlib,subprocess
+          from scripts.resource_pipeline.SVArchiveCore import inventory,local_path
+          from scripts.resource_pipeline.SVUIArchiveCore import sarc,digest
+          from scripts.resource_pipeline.SVImageResourceCore import png_header
+          from scripts.resource_pipeline import cli
+          root=pathlib.Path("Unpack/4.0.0/romfs/arc/data.trpfs").resolve()
+          rows,conflicts,_=inventory(root)
+          assert not conflicts
+          paths={r["path"]:r for r in rows.values()}
+          work=pathlib.Path(os.environ["RUNNER_TEMP"])/"sv-multi-bntx"
+          work.mkdir()
+          for tag,rel,count in (("bag","appli/data/bag/bag_pp_00.arc",10),("ribbon","appli/data/status/status_poke_ribbon_00.arc",11)):
+              source=local_path(root,"virtual",rel)
+              data=source.read_bytes()
+              assert digest(data)==paths[rel]["sha256"] and len(data)==paths[rel]["size"]
+              member=next(m for m in sarc(data) if m["name"]=="timg/__Combined.bntx")
+              assert len(member["textures"])==count
+              b=data[member["offset"]:member["offset"]+member["size"]]
+              assert digest(b)==member["sha256"]
+              inp=work/(tag+".bntx")
+              inp.write_bytes(b)
+              dest=work/tag
+              result=subprocess.run(["dotnet","run","--no-build","-c","Release","--project","tools/SV.BntxExport/SV.BntxExport.csproj","--",str(inp),str(dest)],check=False)
+              report=json.loads((dest/"textures.json").read_text())
+              assert result.returncode==0 and report["failed"]==0,report
+              assert report["source_sha256"]==member["sha256"] and report["texture_count"]==count
+              for a,t in zip(report["results"],member["textures"],strict=True):
+                  assert (a["ordinal"],a["name"],a["width"],a["height"])==(t["ordinal"],t["name"],t["width"],t["height"])
+                  png=dest/a["file"]
+                  assert png_header(png)==(t["width"],t["height"]) and cli.digest(png)==a["sha256"]
+              (work/(tag+"-evidence.json")).write_text(json.dumps({"source":rel,"source_sha256":paths[rel]["sha256"],"member":member,"report":report},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-multi-bntx-evidence
+          path: |
+            ${{ runner.temp }}/sv-multi-bntx/*-evidence.json
+            ${{ runner.temp }}/sv-multi-bntx/*/textures.json
+          if-no-files-found: warn
+          retention-days: 14

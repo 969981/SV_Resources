@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <UseSystemDrawing>true</UseSystemDrawing>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../gftool/NxMiddleware/BnTxx/**/*.cs"
+      Exclude="../gftool/NxMiddleware/BnTxx/**/obj/**/*.cs;../gftool/NxMiddleware/BnTxx/**/bin/**/*.cs;../gftool/NxMiddleware/BnTxx/Properties/**/*.cs" />
+    <PackageReference Include="System.Drawing.Common" Version="10.0.14" />
+    <PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
+  </ItemGroup>
+</Project>

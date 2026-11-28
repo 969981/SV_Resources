@@ -138,3 +138,11 @@ Keep evidence statuses visible. Do not present planned work as completed.
 ## SV 4.0.0 蓝莓 BP / BBQ 免 Mod 运行时与存档研究（Obsidian）
 
 - [蓝莓 BP 钱包 SCBlock、MissionDef 奖励字段、原生结算链与实机验收](sv400-blueberry-bp-no-mod.md) — 《紫》4.0.0 历史 ELF/BLUA 静态地址、sys-botbase 候选指针、PKHeX 无 Mod 改存档、单任务 9,999,999 BP 实验方案；**到账、保存和重载仍 NOT_OBSERVED**。
+
+- [SV 4.0.0 图像资源审计 / SV-001–013](sv-image-resource-audit.md) — 原生清单、图像分类、候选映射及验证边界。
+
+- [SVCompleteResources 标准资源目录](sv-complete-resource-layout.md) — 与 ZA 对齐的图像、模型、地图、数据库输出契约及原版路径。
+
+- [SV 原生图像映射与 UI 图集](sv-image-native-mapping.md) — Catalog、ItemData、BNTX 多纹理与 SARC 原生证据及标准交付关联。
+
+- [SV-I14–17 双 ELF 原生图像选择器与 PKHeX ID 桥接](sv-native-image-selector-audit.md) — 固定双 ELF、ARM64 字符串引用及 Ghidra 调用候选、独立 PKHeX 参考导出；原生语义尚待证据闭合。
