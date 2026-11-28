@@ -51,7 +51,10 @@ def run(root,out,flatc="flatc"):
     if not good:
         raise ValueError(why)
     includes=[]
-    for folder in sorted({p.parent for p in SCHEMA_ROOT.rglob("*.fbs")}):
+    schema_dirs={p.parent for p in SCHEMA_ROOT.rglob("*.fbs")}
+    schema_dirs.update(p.parent for p in schema_dirs.copy() if p.name in ("Shared","Entity","PokeData"))
+    schema_dirs.add(SCHEMA_ROOT/"Shared/Schemas")
+    for folder in sorted(schema_dirs):
         includes.extend(["-I",str(folder)])
     with tempfile.TemporaryDirectory() as d:
         subprocess.run([flatc,"--json","--strict-json","--raw-binary",*includes,"-o",d,str(schema),"--",str(src)],check=True,timeout=60)
