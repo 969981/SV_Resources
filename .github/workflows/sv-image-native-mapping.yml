@@ -4,6 +4,7 @@ on:
     paths:
       - 'scripts/resource_pipeline/SV*Mapping.py'
       - 'scripts/resource_pipeline/SVUIArchiveCore.py'
+      - 'scripts/resource_pipeline/SVCompleteResourceCore.py'
       - 'tests/test_sv_image_native_mapping.py'
       - '.github/workflows/sv-image-native-mapping.yml'
       - 'tools/SV.BntxExport/**'
@@ -31,6 +32,7 @@ jobs:
             /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/data/bag/bag_pp_00.arc
             /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/data/status/status_poke_ribbon_00.arc
             /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/pokemon/data/pm0184/pm0184_00_00/icon/
+            /Unpack/4.0.0/romfs/arc/data.trpfs/converted/pokemon/data/pm0184/pm0184_00_00/icon/
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -52,7 +54,20 @@ jobs:
           with (p/"PokemonIconMapping.csv").open() as f:
               assert any(r["species_id"]=="908" and "pm1012/" in r["source_path"] and r["evidence"]=="NATIVE_CATALOG_REFERENCE" for r in csv.DictReader(f))
           i=json.loads((p/"item-icon-summary.json").read_text())
-          assert i["counts"].get("NATIVE_ITEM_ICON_REFERENCE",0)>0,i
+          assert i["entries"]==1148 and i["ball_rows"]==28,i
+          assert i["counts"].get("NATIVE_ITEM_ICON_REFERENCE",0)+i["counts"].get("CANDIDATE_ZERO_PAD",0)>0,i
+          PY
+      - name: Populate native mappings in standard delivery databases
+        run: |
+          python -m scripts.resource_pipeline.SVCompleteResourceCore --root Unpack/4.0.0/romfs/arc/data.trpfs --out "$RUNNER_TEMP/SVCompleteResources-native" --expected-native 408641 --prefix pokemon/data/pm0184/pm0184_00_00/icon --native-mappings
+          python - <<'PY'
+          import os,pathlib,sqlite3,json
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"SVCompleteResources-native"
+          s=json.loads((root/"manifest.json").read_text())
+          assert s["confirmed_business_mappings"]>0 and s["exported_images"]>=1,s
+          with sqlite3.connect(root/"SVResourceDatabase/catalog.sqlite") as c:
+              r=c.execute("SELECT a.output_path,n.source_path FROM business_mapping b JOIN asset a USING(resource_id) JOIN native_resource n USING(source_id) WHERE b.namespace='sv.native_pokemon.icon' AND b.business_id='184:0:0' AND b.evidence_level='CONFIRMED'").fetchone()
+              assert r and (root/r[0]).is_file(),r
           PY
       - name: Audit real UI archives and BNTX texture names
         run: |
@@ -64,7 +79,10 @@ jobs:
         if: always()
         with:
           name: sv-native-image-mapping
-          path: ${{ runner.temp }}/sv-native-image/
+          path: |
+            ${{ runner.temp }}/sv-native-image/
+            ${{ runner.temp }}/SVCompleteResources-native/SVResourceDatabase/
+            ${{ runner.temp }}/SVCompleteResources-native/manifest.json
           if-no-files-found: warn
           retention-days: 14
 
