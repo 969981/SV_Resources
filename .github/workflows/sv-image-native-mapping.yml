@@ -4,6 +4,7 @@ on:
     paths:
       - 'scripts/resource_pipeline/SV*Mapping.py'
       - 'scripts/resource_pipeline/SVUIArchiveCore.py'
+      - 'scripts/resource_pipeline/SVRibbonMarkAudit.py'
       - 'scripts/resource_pipeline/SVCompleteResourceCore.py'
       - 'tests/test_sv_image_native_mapping.py'
       - '.github/workflows/sv-image-native-mapping.yml'
@@ -45,6 +46,7 @@ jobs:
           ROOT=Unpack/4.0.0/romfs/arc/data.trpfs
           python -m scripts.resource_pipeline.SVPokemonIconMapping --root "$ROOT" --out "$RUNNER_TEMP/sv-native-image"
           python -m scripts.resource_pipeline.SVItemIconMapping --root "$ROOT" --out "$RUNNER_TEMP/sv-native-image"
+          python -m scripts.resource_pipeline.SVRibbonMarkAudit --root "$ROOT" --out "$RUNNER_TEMP/sv-native-image"
           python - <<'PY'
           import csv,json,os,pathlib
           p=pathlib.Path(os.environ["RUNNER_TEMP"])/"sv-native-image"
