@@ -1,0 +1,68 @@
+name: SV native image mapping and UI archives
+on:
+  pull_request:
+    paths:
+      - 'scripts/resource_pipeline/SV*Mapping.py'
+      - 'scripts/resource_pipeline/SVUIArchiveCore.py'
+      - 'tests/test_sv_image_native_mapping.py'
+      - '.github/workflows/sv-image-native-mapping.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-mapping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/resource_pipeline/
+            /tests/test_sv_image_native_mapping.py
+            /tools/PokeDocs/SV/Flatbuffers/resources/
+            /tools/pkNX/FlatBuffers/SV/
+            /Unpack/4.0.0/romfs/arc/data.trpfs/_index/export.jsonl
+            /Unpack/4.0.0/romfs/arc/data.trpfs/_index/batches/
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/pokemon/catalog/catalog/poke_resource_table.trpmcatalog
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/world/data/item/itemdata/itemdata_array.bin
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/data/bag/bag_pp_00.arc
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/data/status/status_poke_ribbon_00.arc
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/pokemon/data/pm0184/pm0184_00_00/icon/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install flatc
+        run: sudo apt-get update && sudo apt-get install -y flatbuffers-compiler
+      - name: Synthetic mapping and container tests
+        run: python -m unittest discover -s tests -p test_sv_image_native_mapping.py -v
+      - name: Decode and resolve native catalogs
+        run: |
+          ROOT=Unpack/4.0.0/romfs/arc/data.trpfs
+          python -m scripts.resource_pipeline.SVPokemonIconMapping --root "$ROOT" --out "$RUNNER_TEMP/sv-native-image"
+          python -m scripts.resource_pipeline.SVItemIconMapping --root "$ROOT" --out "$RUNNER_TEMP/sv-native-image"
+          python - <<'PY'
+          import csv,json,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"sv-native-image"
+          s=json.loads((p/"pokemon-catalog-summary.json").read_text())
+          assert s["entries"]==1012,s
+          assert s["counts"].get("icon:NATIVE_CATALOG_REFERENCE",0)>0,s
+          with (p/"PokemonIconMapping.csv").open() as f:
+              assert any(r["species_id"]=="908" and "pm1012/" in r["source_path"] and r["evidence"]=="NATIVE_CATALOG_REFERENCE" for r in csv.DictReader(f))
+          i=json.loads((p/"item-icon-summary.json").read_text())
+          assert i["counts"].get("NATIVE_ITEM_ICON_REFERENCE",0)>0,i
+          PY
+      - name: Audit real UI archives and BNTX texture names
+        run: |
+          ROOT=Unpack/4.0.0/romfs/arc/data.trpfs
+          python -m scripts.resource_pipeline.SVUIArchiveCore --root "$ROOT" --out "$RUNNER_TEMP/sv-native-image/bag" --prefix appli/data/bag/bag_pp_00.arc
+          python -m scripts.resource_pipeline.SVUIArchiveCore --root "$ROOT" --out "$RUNNER_TEMP/sv-native-image/ribbon" --prefix appli/data/status/status_poke_ribbon_00.arc
+          python -m scripts.resource_pipeline.SVUIArchiveCore --root "$ROOT" --out "$RUNNER_TEMP/sv-native-image/pokemon" --prefix pokemon/data/pm0184/pm0184_00_00/icon
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-native-image-mapping
+          path: ${{ runner.temp }}/sv-native-image/
+          if-no-files-found: warn
+          retention-days: 14
