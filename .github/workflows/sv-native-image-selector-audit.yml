@@ -4,6 +4,8 @@ on:
     paths:
       - 'scripts/resource_pipeline/SVNativeImageSelectorAudit.py'
       - 'scripts/resource_pipeline/SVNativeImageSelectorFocus.py'
+      - 'scripts/resource_pipeline/SVNativeImageConsumerAudit.py'
+      - 'tests/test_sv_native_image_consumer_audit.py'
       - 'tests/test_sv_native_image_selector_audit.py'
       - 'scripts/reference/Export-SVPKHeXImageIds.cs'
       - '.github/workflows/sv-native-image-selector-audit.yml'
@@ -26,6 +28,7 @@ jobs:
           sparse-checkout: |
             /scripts/resource_pipeline/
             /tests/test_sv_native_image_selector_audit.py
+            /tests/test_sv_native_image_consumer_audit.py
             /Unpack/4.0.0/exefs/${{ matrix.game }}/${{ matrix.game }}.elf
             /Unpack/4.0.0/exefs/${{ matrix.game }}/ghidra12.2/c/
       - uses: actions/setup-python@v5
@@ -35,6 +38,17 @@ jobs:
         run: python -m unittest discover -s tests -p test_sv_native_image_selector_audit.py -v
       - name: Scan pinned original ELF and Ghidra functions
         run: python -m scripts.resource_pipeline.SVNativeImageSelectorAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-selectors"
+      - name: Consumer discovery regression
+        run: python -m unittest discover -s tests -p test_sv_native_image_consumer_audit.py -v
+      - name: Trace callback labels and Catalog consumers
+        run: python -m scripts.resource_pipeline.SVNativeImageConsumerAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-consumer"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-image-consumers-${{ matrix.game }}
+          path: ${{ runner.temp }}/sv-consumer/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Verify focused anchors and direct ARM64 branch targets
         run: python -m scripts.resource_pipeline.SVNativeImageSelectorFocus --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-selector-focus"
       - uses: actions/upload-artifact@v4
