@@ -1,0 +1,48 @@
+name: SV image resource audit
+on:
+  pull_request:
+    paths:
+      - 'scripts/resource_pipeline/SV*Core.py'
+      - 'scripts/resource_pipeline/SVImageResourceAudit.py'
+      - 'tests/test_sv_image_resource_audit.py'
+      - '.github/workflows/sv-image-resource-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/resource_pipeline/
+            /tests/test_sv_image_resource_audit.py
+            /Unpack/4.0.0/romfs/arc/data.trpfs/_index/export.jsonl
+            /Unpack/4.0.0/romfs/arc/data.trpfs/_index/batches/
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/tex/icon_ribbon/icon_ribbon_001/
+            /Unpack/4.0.0/romfs/arc/data.trpfs/converted/appli/tex/icon_ribbon/icon_ribbon_001/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Synthetic tests
+        run: python -m unittest discover -s tests -p test_sv_image_resource_audit.py -v
+      - name: Audit native manifests and actual ribbon sample
+        run: |
+          python -m scripts.resource_pipeline.SVImageResourceAudit --root Unpack/4.0.0/romfs/arc/data.trpfs --out "${RUNNER_TEMP}/sv-image-audit" --expected-native 408641 --verify-local --prefix appli/tex/icon_ribbon/icon_ribbon_001
+          python - <<'PY'
+          import json,os,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"sv-image-audit"/"summary.json"
+          r=json.loads(p.read_text())
+          assert r["image_status"].get("PNG_STRUCTURE_VERIFIED",0)>=1,r
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-image-audit
+          path: ${{ runner.temp }}/sv-image-audit/
+          if-no-files-found: warn
+          retention-days: 14
