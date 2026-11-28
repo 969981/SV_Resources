@@ -8,6 +8,8 @@ on:
       - 'scripts/resource_pipeline/SVNativeCatalogQueryAudit.py'
       - 'scripts/resource_pipeline/SVNativeIconUIAudit.py'
       - 'scripts/resource_pipeline/SVNativeDrawRequestAudit.py'
+      - 'scripts/resource_pipeline/SVNativeRequestStateWriterAudit.py'
+      - 'tests/test_sv_native_request_state_writer_audit.py'
       - 'tests/test_sv_native_draw_request_audit.py'
       - 'tests/test_sv_native_icon_ui_audit.py'
       - 'tests/test_sv_native_catalog_query_audit.py'
@@ -38,6 +40,7 @@ jobs:
             /tests/test_sv_native_catalog_query_audit.py
             /tests/test_sv_native_icon_ui_audit.py
             /tests/test_sv_native_draw_request_audit.py
+            /tests/test_sv_native_request_state_writer_audit.py
             /Unpack/4.0.0/exefs/${{ matrix.game }}/${{ matrix.game }}.elf
             /Unpack/4.0.0/exefs/${{ matrix.game }}/ghidra12.2/c/
       - uses: actions/setup-python@v5
@@ -49,6 +52,17 @@ jobs:
         run: python -m pip install capstone==5.0.3
       - name: Draw request CFG regression
         run: python -m unittest discover -s tests -p test_sv_native_draw_request_audit.py -v
+      - name: State writer decoder regression
+        run: python -m unittest discover -s tests -p test_sv_native_request_state_writer_audit.py -v
+      - name: Scan native slot and state writers
+        run: python -m scripts.resource_pipeline.SVNativeRequestStateWriterAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-state-writers"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-state-writers-${{ matrix.game }}
+          path: ${{ runner.temp }}/sv-state-writers/
+          if-no-files-found: error
+          retention-days: 14
       - name: Trace request descriptor consumers and DrawData callers
         run: python -m scripts.resource_pipeline.SVNativeDrawRequestAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-draw-request"
       - uses: actions/upload-artifact@v4
