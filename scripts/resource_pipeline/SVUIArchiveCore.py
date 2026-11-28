@@ -42,7 +42,7 @@ def bntx(data):
 def sarc(data,depth=0,base=0):
     if depth>8 or len(data)<0x20 or data[:4]!=b"SARC":
         raise ValueError("invalid SARC header or depth")
-    endian={b"\xff\xfe":"<",b"\xfe\xff":">"}.get(data[6:8])
+    endian={b"\xff\xfe":"<",b"\xfe\xff":">"}.get(bytes(data[6:8]))
     if endian is None:
         raise ValueError("invalid SARC byte order")
     u16=lambda off:struct.unpack_from(endian+"H",data,off)[0]
