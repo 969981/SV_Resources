@@ -26,7 +26,15 @@ def resolve(entries,paths):
         token=name.removesuffix(".bntx")
         p="appli/tex/icon_item/"+token+"/"+token+".bntx" if re.fullmatch(r"[A-Za-z0-9_]+",token) else ""
         source=paths.get(p)
-        rows.append(dict(item_id=id,icon_name=name,item_type=e.get("ItemType","ITEMTYPE_POCKET"),field_pocket=e.get("FieldPocket","FPOCKET_DRUG"),source_path=p,hash64=source["hash64"] if source else "",sha256=source["sha256"] if source else "",evidence="NATIVE_ITEM_ICON_REFERENCE" if source and source["status"]=="OK" else "UNRESOLVED"))
+        evidence="NATIVE_ITEM_ICON_REFERENCE" if source and source["status"]=="OK" else "UNRESOLVED"
+        # Native IconName uses e.g. item_001, whereas the archive uses item_0001.
+        # Padding is a candidate normalization, not a proven runtime selector.
+        if evidence=="UNRESOLVED" and re.fullmatch(r"item_\d+",token):
+            normalized="item_"+str(int(token[5:])).zfill(4)
+            candidate="appli/tex/icon_item/"+normalized+"/"+normalized+".bntx"
+            if candidate in paths and paths[candidate]["status"]=="OK":
+                p,source,evidence=candidate,paths[candidate],"CANDIDATE_ZERO_PAD"
+        rows.append(dict(item_id=id,icon_name=name,item_type=e.get("ItemType","ITEMTYPE_POCKET"),field_pocket=e.get("FieldPocket","FPOCKET_DRUG"),source_path=p,hash64=source["hash64"] if source else "",sha256=source["sha256"] if source else "",evidence=evidence))
     return rows
 
 def run(root,out,flatc="flatc"):
