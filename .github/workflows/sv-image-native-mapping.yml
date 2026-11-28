@@ -6,6 +6,7 @@ on:
       - 'scripts/resource_pipeline/SVUIArchiveCore.py'
       - 'tests/test_sv_image_native_mapping.py'
       - '.github/workflows/sv-image-native-mapping.yml'
+      - 'tools/SV.BntxExport/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -64,5 +65,75 @@ jobs:
         with:
           name: sv-native-image-mapping
           path: ${{ runner.temp }}/sv-native-image/
+          if-no-files-found: warn
+          retention-days: 14
+
+  multi-bntx:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/resource_pipeline/
+            /tools/SV.BntxExport/
+            /tools/gftool/NxMiddleware/BnTxx/
+            /Unpack/4.0.0/romfs/arc/data.trpfs/_index/export.jsonl
+            /Unpack/4.0.0/romfs/arc/data.trpfs/_index/batches/
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/data/bag/bag_pp_00.arc
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/data/status/status_poke_ribbon_00.arc
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build pinned-source decoder
+        run: dotnet build tools/SV.BntxExport/SV.BntxExport.csproj -c Release
+      - name: Extract verified members and validate every decoded texture
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json,os,pathlib,subprocess
+          from scripts.resource_pipeline.SVArchiveCore import inventory,local_path
+          from scripts.resource_pipeline.SVUIArchiveCore import sarc,digest
+          from scripts.resource_pipeline.SVImageResourceCore import png_header
+          from scripts.resource_pipeline import cli
+          root=pathlib.Path("Unpack/4.0.0/romfs/arc/data.trpfs").resolve()
+          rows,conflicts,_=inventory(root)
+          assert not conflicts
+          paths={r["path"]:r for r in rows.values()}
+          work=pathlib.Path(os.environ["RUNNER_TEMP"])/"sv-multi-bntx"
+          work.mkdir()
+          for tag,rel,count in (("bag","appli/data/bag/bag_pp_00.arc",10),("ribbon","appli/data/status/status_poke_ribbon_00.arc",11)):
+              source=local_path(root,"virtual",rel)
+              data=source.read_bytes()
+              assert digest(data)==paths[rel]["sha256"] and len(data)==paths[rel]["size"]
+              member=next(m for m in sarc(data) if m["name"]=="timg/__Combined.bntx")
+              assert len(member["textures"])==count
+              b=data[member["offset"]:member["offset"]+member["size"]]
+              assert digest(b)==member["sha256"]
+              inp=work/(tag+".bntx")
+              inp.write_bytes(b)
+              dest=work/tag
+              result=subprocess.run(["dotnet","run","--no-build","-c","Release","--project","tools/SV.BntxExport/SV.BntxExport.csproj","--",str(inp),str(dest)],check=False)
+              report=json.loads((dest/"textures.json").read_text())
+              assert result.returncode==0 and report["failed"]==0,report
+              assert report["source_sha256"]==member["sha256"] and report["texture_count"]==count
+              for a,t in zip(report["results"],member["textures"],strict=True):
+                  assert (a["ordinal"],a["name"],a["width"],a["height"])==(t["ordinal"],t["name"],t["width"],t["height"])
+                  png=dest/a["file"]
+                  assert png_header(png)==(t["width"],t["height"]) and cli.digest(png)==a["sha256"]
+              (work/(tag+"-evidence.json")).write_text(json.dumps({"source":rel,"source_sha256":paths[rel]["sha256"],"member":member,"report":report},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-multi-bntx-evidence
+          path: |
+            ${{ runner.temp }}/sv-multi-bntx/*-evidence.json
+            ${{ runner.temp }}/sv-multi-bntx/*/textures.json
           if-no-files-found: warn
           retention-days: 14
