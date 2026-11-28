@@ -151,7 +151,7 @@ def run(repo,game,out):
     segs=list(segments(data))
     strings=collect_strings(data,segs)
     refs=xrefs(data,segs,strings)
-    # Existing repository Ghidra convention is main RVA + 0x01000000.
+    # Existing repository Ghidra convention is main RVA + 0x00100000.
     # Apply as candidate transform; retain raw ELF VA independently.
     bias=0x01000000
     files,hits,edges=scan_c(base/"ghidra12.2/c",strings,bias)
