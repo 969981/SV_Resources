@@ -124,3 +124,14 @@ Actions 46106241005 双版 draw-request artifact 已实际下载：Scarlet 15247
 资源请求：0106148C 是 manager+0x2A0/+0x2A8 的索引提交包装；02169CA8 同一数组的刷新包装。014ACC4C 先在旧关联有效时调用 014ACDD4，更新 +0xA8/+0xB0/+0xC0，然后读取下层 +0x18 数组第 index*0x10+8 项并保存到 +0xC8；014ACDD4 将 +0xC8 写回该项并设置 +0x1E4。这支持关联条目原值保存/恢复，不能据此命名为纹理指针。0181E2BC 和 00A6F134 分别调用数组 index 0xAA/0xAF 的 010614BC，mode=0。0214C514 创建/复制 descriptor 字段至新对象 +0x40..+0x58，调用 owner vtable+0x120 和 +0x80；未证明它是 Pokemon texture binding。
 
 本轮排除 0087A310（字段为连续参数输入）、0078FD58（序列化字段读取）、015C52EC（uint32 指针索引被误当字节偏移）、02F12390（float 字段）、0323D260（指针结构）等共现候选。尚未确认真正的 +0xA0/+0xA4 写入者。新增 SVNativeRequestStateWriterAudit.py：SHA 固定双 ELF 扫描 STR/STUR W/X、STP W 偏移形式的真实 store，排除 SP，分别标记写覆盖 +0xA0/+0xA4 的地址、原始字、基址寄存器与附近函数，排名保留所有候选，前 80 个附机器码上下文。测试覆盖单独/成对写入及排除 LDR/SP。此扫描仍不涵盖所有别名、寄存器偏移及间接写入，最近 C entry 不是已证明的函数边界。新工作流待验收，禁止宣称完整生命周期、最终绘制或纹理映射完成。
+
+
+## R9：DrawData 选中记录、逆向变体编码与状态写入报告（2026-11-28）
+
+Actions 46106241005 三项全部通过。Actions 46106556438 的双版 StateWriter 报告已下载并解压验收（Scarlet 15247988144 / Violet 15247953246）：各 848 个最近 C entry 候选、1171 条 store 指令，其中 642 个候选覆盖两个字段。除 C SHA 外两份 JSONL 逐条内容一致。全流程在检查时仍运行。实际排名候选核对：020FBF18/020FCAF8 是大量连续字段复制/恢复；010CCB5C 是大型分派中的一般字段写入；008C1318 是 shader constant buffer 查询；033BCDB0 写入长度/偏移类值；021669A4 写入多个 -1；00FDFF3C/01D9BAC0 属于另一全局对象。没有确认它们属于 010614BC 的请求对象。02167B74 被归入最近的 02167614 C entry，而 C 文件只描述较短函数，说明最近 entry 不可作为边界。仍需对象 vtable/构造器、寄存器别名与真实控制流证明，不能宣称已恢复 active slot 写入者。
+
+00A4E034：当 owner+0x64B8=0 时，读取 owner+0x622A u8，按 vector begin/end (+0x61F0/+0x61F8) 检查范围并选择 16-byte record。生成 32-byte 显示参数结构，8 个 u32：+0x00 Species、+0x04 mode 对应编号（24-byte species record +4+mode*2）、+0x08 Form、+0x0C 00A64A1C 返回值、+0x10 Variant、+0x14 首个 00A65174 成立的分类或 3、+0x18 Mode、+0x1C Extra。另一列表模式直接复制 owner+0x6480 中 32-byte record。不是已验证最终 renderer。
+
+00A4E9A0/00A4EB30 在 DrawData 数组内循环前进/后退；读取 selected record 的 species/form/variant/extra，然后传 00A63FB0。Variant=4/5 -> category 1，6/7 -> 2，其他 0；flag 为 odd variant (1,3,5,7)。00A63FB0 将 form&0xff | (category&0xff)<<8 | (flag&1)<<16 | extra<<24 打包为 u32，并按 mode 0/1/2 写入每个 species 0x20-byte 业务记录的三个字段（相对 record 起点 +0x14/+0x18/+0x1C；以 00A63FB0 的 lVar10+0x54/+0x58/+0x5C 为准，record 起点为 lVar10+0x40）。与 00A65480 读取 mode 对应 packed value 的路径相呼应；尚不独立确认 flag 和 category 的最终 UI 语义。00A4ECDC 读取 selected Species 在另一列表查找索引。00A4E034/00A4E9A0/00A4EB30/00A63FB0/00A64A1C 双版 C 函数体除版本头完全一致。
+
+新增 SVNativeDrawDataDisplayAudit.py，扫描所有 C 对 +0x622A 及同对象相关字段引用，输出 drawdata-index-candidates.jsonl、drawdata-display-callers.jsonl、drawdata-display-branches.jsonl、summary.json；固定 ELF SHA，直接 B/BL 证据与 C 上下文。合成测试覆盖全部 0..7 variant 逆向分类与 packed u32。新 CI 待验收。下一阶段优先确认 00A4E034 输出的 32-byte 显示参数消费者、对象构造/vtable 及 state writer 的基址身份；不晋升纹理映射。
