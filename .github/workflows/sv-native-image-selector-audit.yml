@@ -1,0 +1,42 @@
+name: SV native image selector research (SV-I14–17)
+on:
+  pull_request:
+    paths:
+      - 'scripts/resource_pipeline/SVNativeImageSelectorAudit.py'
+      - 'tests/test_sv_native_image_selector_audit.py'
+      - '.github/workflows/sv-native-image-selector-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [scarlet_main, violet_main]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/resource_pipeline/
+            /tests/test_sv_native_image_selector_audit.py
+            /Unpack/4.0.0/exefs/${{ matrix.game }}/${{ matrix.game }}.elf
+            /Unpack/4.0.0/exefs/${{ matrix.game }}/ghidra12.2/c/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Synthetic address and caller regression
+        run: python -m unittest discover -s tests -p test_sv_native_image_selector_audit.py -v
+      - name: Scan pinned original ELF and Ghidra functions
+        run: python -m scripts.resource_pipeline.SVNativeImageSelectorAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-selectors"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-image-selectors-${{ matrix.game }}
+          path: ${{ runner.temp }}/sv-selectors/
+          if-no-files-found: warn
+          retention-days: 14
