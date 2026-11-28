@@ -128,4 +128,29 @@ SVCompleteResources/
 3. SV-017–020: 模型依赖、骨骼动画和 GLB。
 4. SV-021–026: 多语言、数据库、跨游戏兼容和 CI。未完成的工作保留证据状态。
 
-参见 [图像资源审计](sv-image-resource-audit.md)。本规范不改变现有审计输出或原始目录；实际四模块导出器仍需实现。
+参见 [图像资源审计](sv-image-resource-audit.md)。本规范不改变现有审计输出或原始目录。V1 导出器已加入；模型、地图几何、宝可梦语义及多语言实际导出仍需实现。
+
+
+## V1 可执行导出
+```powershell
+python -m scripts.resource_pipeline.SVCompleteResourceCore --root Unpack/4.0.0/romfs/arc/data.trpfs --out ../SVCompleteResources --expected-native 408641
+```
+`--prefix appli/tex/icon_ribbon/icon_ribbon_001` 仅检查并导出该原生资源；`--metadata-only` 不复制图片。输出目录必须不存在，不覆盖现有交付。每次生成临时快照，失败不留下正式输出。保留原生相对路径作为分类目录下的后缀，防止同名冲突。其他纹理放 textures/，宝可梦非图标纹理放 pokemon/textures/。缎带与证章未区分前集中保留 ribbons/；文件名候选不作为已验证业务 ID。
+
+catalog.sqlite 包含 native_resource、asset、business_mapping、image_audit 四表。source_id 与 resource_id 是包含游戏、版本、版本分支及原生哈希/成员身份的稳定 SHA256 标识。V1 中 asset 只有已通过原版 SHA256、PNG CRC 和尺寸检查的现有独立 PNG；不等同像素一致性。各领域数据库创建 schema，images.sqlite 具有实际图像记录，其他领域状态为 PLANNED。未提供原生语义证据时，不会写入 CONFIRMED 业务映射。SQLite 外键、完整性及 images 领域与 catalog 的反向关联均校验。未来多源资产依赖需另建 asset_source_link。
+
+### 双向查询示例
+```sql
+-- 原版路径 → 交付图片
+SELECT a.resource_id,a.output_path
+FROM native_resource n JOIN asset a USING(source_id)
+WHERE n.source_path = ?;
+-- 交付路径 → 原版文件、封包与偏移
+SELECT n.source_path,n.hash64,n.sha256,n.pack_name,n.pack_offset
+FROM asset a JOIN native_resource n USING(source_id)
+WHERE a.output_path = ?;
+-- 业务 ID → 交付资源（仅确认映射，V1 无此类记录）
+SELECT a.output_path FROM business_mapping b JOIN asset a USING(resource_id)
+WHERE b.namespace = ? AND b.business_id = ? AND b.evidence_level = 'CONFIRMED';
+```
+CI 在合成测试之外，使用 408641 条历史清单及一个真实缎带 PNG 做端到端验证。Artifact 只上传数据库、索引及 manifest，不上传游戏图片。
