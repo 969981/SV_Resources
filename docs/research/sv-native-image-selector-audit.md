@@ -62,3 +62,15 @@ Focus CI 46102794902 三项成功；双版本各 8 个原始锚点、254 个 B/B
 0176D574 分配 0xB0 对齐 0x10，调用 0176D6D0(node+0x10,param_4,param_5)。0176D6D0 复制描述符前四个 qword、持有引用，在描述符+0x20/+0x28/+0x30/+0x38 写 LAB_0214ACD0/02B2D8F0/02B2D8F4/02B2D900，并在 +0x40 保存捕获的 param_3[0]。换算 node 偏移为 +0x30/+0x38/+0x40/+0x48/+0x50。四个 LAB 均未找到独立 C 文件；不能推定哪一个是实际图标生成回调。节点与 Catalog 之间尚无直接证据。
 
 新增 SVNativeImageConsumerAudit.py，按固定 SHA 扫描 Catalog 全局 047D8940/48、Uikit registry 全局 047DD008/10、注册 hash、四个标签及组合键/字段候选；读取标签原始 32 字节窗口和相关 B/BL。产物 callback-code-windows.jsonl、consumer-candidates.jsonl、direct-branches.jsonl、summary.json。偏移文本匹配只为候选，不升级映射。新 CI 待验收。
+
+
+## R4：Catalog 查询链及回调入口（2026-11-28）
+
+Actions 46103336278 三项全部成功。实际下载双版 artifact 15246199444 / 15245838670；各 584 候选、19 Catalog 全局引用、38 Uikit 全局引用、27 原始 B/BL。两版 callback-code-windows 与 direct-branches JSONL 字节完全一致，19/38 个函数地址集合也一致。此为 C 文本全局引用范围，不宣称覆盖所有间接调用。
+
+- 00A9E0EC 与 013F728C 调用 011B047C 并返回结果 +0x140（空则 DAT_03C886BC）。013F728C 从 Pokemon 对象经 011B00EC 构建参数。011B0254 -> 011B0350 进行规范化。
+- 011B0350：按 species u16/form u16/gender==1/flag6 组合 key；非零 flag6 特殊查询优先，随后原 gender、反 gender、form=0 原 gender、form=0 反 gender（仅原 form 非零）；失败返回 key 0x19。flag6 仍保留原始名。011B00EC 的 +5 byte 是由两组 u32 异或及阈值计算的异色标志，与 +6 独立；目前不证明 +5 到最终纹理选择。
+- 011B047C 非特殊分支进入 manager+0x68 的 01E26330（后者读取 0x80/0x88 hash table，返回 node+0x18）；特判 0x3F3 和 form mask，使用 manager+0x70/+0x78 的另一表。Ghidra 011B047C 将 param_2 显示为 uint，调用者有 64-bit key，真实 ABI 必须以原生指令为准。01E26330 还有 flag bit33 归一及 +0xF0 间接过滤回调，不能忽略。
+- 00A65EBC / 014C18BC 分别查询两个 gender key，00A65EBC 结合 Personal 表数据生成 0..7 选择索引候选，尚不认作纹理序号。00F51108 也保存独立 shiny byte。
+- 0214ACD0 原始 6 指令 f9400068 b9400109 f9400021 f9400042 8b090103 14000001：读取并解引用参数、计算地址、跳到 0214ACE8。02B2D8F0 = RET；02B2D8F4/02B2D900 均为 LDR X8,[X0]; STR X8,[X1]; RET。两版相同。此为适配器/复制操作，非直接选择算法；0214ACE8 未有独立 C 导出，须追原始函数体。
+- 新增 SVNativeCatalogQueryAudit.py：固定 ELF SHA，校验四个回调指令前缀，提取 0214ACE8 的 128 字节窗口，扫描目标调用和 19 个全局引用；fallback_key 是注入 lookup 的候选转写，合成测试不等于原版行为。新 CI 未验收，未写入正式映射数据库。下一步按 query-branches/query-callers 定位 Getter 上层及回调后续机器码，确认真实 64-bit ABI、flag6、异色/大小分支。
