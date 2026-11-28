@@ -7,6 +7,8 @@ on:
       - 'scripts/resource_pipeline/SVNativeImageConsumerAudit.py'
       - 'scripts/resource_pipeline/SVNativeCatalogQueryAudit.py'
       - 'scripts/resource_pipeline/SVNativeIconUIAudit.py'
+      - 'scripts/resource_pipeline/SVNativeDrawRequestAudit.py'
+      - 'tests/test_sv_native_draw_request_audit.py'
       - 'tests/test_sv_native_icon_ui_audit.py'
       - 'tests/test_sv_native_catalog_query_audit.py'
       - 'tests/test_sv_native_image_consumer_audit.py'
@@ -35,6 +37,7 @@ jobs:
             /tests/test_sv_native_image_consumer_audit.py
             /tests/test_sv_native_catalog_query_audit.py
             /tests/test_sv_native_icon_ui_audit.py
+            /tests/test_sv_native_draw_request_audit.py
             /Unpack/4.0.0/exefs/${{ matrix.game }}/${{ matrix.game }}.elf
             /Unpack/4.0.0/exefs/${{ matrix.game }}/ghidra12.2/c/
       - uses: actions/setup-python@v5
@@ -44,6 +47,16 @@ jobs:
         run: python -m unittest discover -s tests -p test_sv_native_icon_ui_audit.py -v
       - name: Install pinned ARM64 disassembler
         run: python -m pip install capstone==5.0.3
+      - name: Draw request CFG regression
+        run: python -m unittest discover -s tests -p test_sv_native_draw_request_audit.py -v
+      - name: Trace request descriptor consumers and DrawData callers
+        run: python -m scripts.resource_pipeline.SVNativeDrawRequestAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-draw-request"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sv-draw-request-${{ matrix.game }}
+          path: ${{ runner.temp }}/sv-draw-request/
+          if-no-files-found: error
+          retention-days: 14
       - name: Disassemble callback and icon Getter callsites
         run: python -m scripts.resource_pipeline.SVNativeIconUIAudit --game ${{ matrix.game }} --out "$RUNNER_TEMP/sv-icon-ui"
       - uses: actions/upload-artifact@v4
