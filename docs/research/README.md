@@ -142,3 +142,5 @@ Keep evidence statuses visible. Do not present planned work as completed.
 - [SV 4.0.0 图像资源审计 / SV-001–013](sv-image-resource-audit.md) — 原生清单、图像分类、候选映射及验证边界。
 
 - [SVCompleteResources 标准资源目录](sv-complete-resource-layout.md) — 与 ZA 对齐的图像、模型、地图、数据库输出契约及原版路径。
+
+- [SV 原生图像映射与 UI 图集](sv-image-native-mapping.md) — Catalog、ItemData、BNTX 多纹理与 SARC 原生证据及标准交付关联。
