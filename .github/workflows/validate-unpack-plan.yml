@@ -38,12 +38,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          filter: blob:none
           sparse-checkout: |
-            scripts
-            tests
-            .github
-            tools
-          sparse-checkout-cone-mode: true
+            /scripts/
+            /tests/
+            /.github/
+            /tools/
+            /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/script/lua/bin/release/main/main.blua
+            /data/reference/sv400-serebii-selected-locations.json
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
