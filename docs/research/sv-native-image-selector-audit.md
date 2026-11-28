@@ -74,3 +74,20 @@ Actions 46103336278 三项全部成功。实际下载双版 artifact 15246199444
 - 00A65EBC / 014C18BC 分别查询两个 gender key，00A65EBC 结合 Personal 表数据生成 0..7 选择索引候选，尚不认作纹理序号。00F51108 也保存独立 shiny byte。
 - 0214ACD0 原始 6 指令 f9400068 b9400109 f9400021 f9400042 8b090103 14000001：读取并解引用参数、计算地址、跳到 0214ACE8。02B2D8F0 = RET；02B2D8F4/02B2D900 均为 LDR X8,[X0]; STR X8,[X1]; RET。两版相同。此为适配器/复制操作，非直接选择算法；0214ACE8 未有独立 C 导出，须追原始函数体。
 - 新增 SVNativeCatalogQueryAudit.py：固定 ELF SHA，校验四个回调指令前缀，提取 0214ACE8 的 128 字节窗口，扫描目标调用和 19 个全局引用；fallback_key 是注入 lookup 的候选转写，合成测试不等于原版行为。新 CI 未验收，未写入正式映射数据库。下一步按 query-branches/query-callers 定位 Getter 上层及回调后续机器码，确认真实 64-bit ABI、flag6、异色/大小分支。
+
+
+## R5：面向 UI 的 Getter 消费及显示索引（2026-11-28）
+
+批量图片导出/SQLite 入库 Actions 46103336291 的五组任务全部通过；每组独立导入验收成功，不宣称完整多组正式数据库已合并。查询链 Actions 46103854071 的 PKHeX job 已通过，双 ELF 扫描仍进行中。
+
+### 00A65EBC 显示索引的精确候选转写
+
+两版 C 00A65EBC:26–59 一致：分别查询 bit32=0/1 的两条 Catalog 记录；00E9D320 查另一张按 species*10000+form 键的表；再读返回 FlatBuffer 表的 vtable offset 0x1C 对应 byte（personal_code）。设 both=两条记录均存在，low=param_4&1。优先 personal_code==1 -> 2+low；==3 -> 6+low；其余 gender_raw==0 且 both -> 2+low；gender_raw==1 且 both 或 personal_code==2 -> 4+low；否则 low。param_4 的来源、personal_code 枚举及返回值到纹理/材质/布局的消费者尚未闭合。特别不能把 bit0 直接认定为 Shiny。
+
+00F51454 也是双 Catalog key 存在性判断，00F51108 将其结果写入另一记录 +0x56，而独立异色计算结果写 +0x55。017DAC64 消费 Catalog 查询结果并处理对象引用，仍不能认作已证明 UikitPokeIcon 纹理消费者。00A9E0EC/013F728C 的 +0x140 路径读取两版一致。
+
+### 回调和调用点定向反汇编
+
+旧的两版 callback-code-windows.jsonl 只包含 0214ACE8 的首两条字（a9ba7bfd / a9016ffc）；没有完整回调体，不能从这两条确认业务行为。GitHub 默认分支搜索没有返回 Getter 调用者。新增 SVNativeIconUIAudit.py：原始 ELF SHA 检查，Capstone 5.0.3 固定版本，提取 0214ACE8 的 0x200 字节窗口（不保证函数边界），按真实 B/BL 目标扫描 00A65EBC、013F728C、00A9E0EC、00F51454、0214ACE8；保存每个调用点前后指令、C 文本引用上下文和 SHA。合成测试覆盖 Personal code、gender、both、低位 flag 的全部定义域组合。工作流将这一步移至全量扫描前，以便尽早取得关键产物。
+
+生成 callback-disassembly.jsonl、getter-callsite-disassembly.jsonl、getter-c-consumers.jsonl、summary.json。下一阶段必须依据真实 artifact 核实 X0 返回值之后的数据流、回调内分支目标及纹理加载参数；当前新 CI 未验收，未升级正式映射，不宣称已闭合 Catalog/UI。
