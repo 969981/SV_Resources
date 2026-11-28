@@ -87,7 +87,48 @@ DOMAIN_SQL={
  "localization":"CREATE TABLE localization(resource_id TEXT NOT NULL,language TEXT NOT NULL,message_key TEXT NOT NULL,text TEXT NOT NULL,evidence_ref TEXT NOT NULL,PRIMARY KEY(resource_id,language,message_key));"
 }
 
-def build(root,out,expected=None,prefixes=(),metadata_only=False):
+def attach_native_mappings(root,dbroot,dbs,flatc):
+    """Import newly re-decoded catalog references and candidate item mappings."""
+    from . import SVPokemonIconMapping, SVItemIconMapping
+    psummary=SVPokemonIconMapping.run(root,dbroot,flatc)
+    isummary=SVItemIconMapping.run(root,dbroot,flatc)
+    cat=dbs["catalog"]
+    pok=dbs["pokemon"]
+    cat.execute("""CREATE TABLE source_mapping(
+        source_id TEXT NOT NULL REFERENCES native_resource(source_id),
+        namespace TEXT NOT NULL,business_id TEXT NOT NULL,
+        evidence_level TEXT NOT NULL,evidence_ref TEXT NOT NULL,
+        PRIMARY KEY(source_id,namespace,business_id,evidence_ref))""")
+    cat.execute("CREATE INDEX source_business_lookup ON source_mapping(namespace,business_id,evidence_level)")
+    pok.execute("""CREATE TABLE native_pokemon_catalog(
+        ordinal INTEGER NOT NULL,species_id INTEGER NOT NULL,form_id INTEGER NOT NULL,
+        gender_raw INTEGER NOT NULL,role TEXT NOT NULL,source_id TEXT,source_path TEXT NOT NULL,
+        evidence TEXT NOT NULL,PRIMARY KEY(ordinal,role))""")
+    def insert(row,namespace,bid,evidence_ref):
+        found=cat.execute("SELECT source_id FROM native_resource WHERE source_path=? AND hash64=? AND sha256=? AND extraction_status='OK'",(row["source_path"],row["hash64"],row["sha256"])).fetchone()
+        if not found:
+            return None
+        sid=found[0]
+        level="CONFIRMED" if row["evidence"] in ("NATIVE_CATALOG_REFERENCE","NATIVE_ITEM_ICON_REFERENCE") else "CANDIDATE"
+        cat.execute("INSERT OR IGNORE INTO source_mapping VALUES(?,?,?,?,?)",(sid,namespace,bid,level,evidence_ref))
+        for (rid,) in cat.execute("SELECT resource_id FROM asset WHERE source_id=?",(sid,)).fetchall():
+            cat.execute("INSERT OR IGNORE INTO business_mapping VALUES(?,?,?,?,?)",(rid,namespace,bid,level,evidence_ref))
+        return sid
+    with (dbroot/"PokemonIconMapping.csv").open(encoding="utf-8",newline="") as f:
+        for r in csv.DictReader(f):
+            key=":".join(r[k] for k in ("species_id","form_id","gender_raw"))
+            ref=psummary["catalog_source"]+"#"+r["ordinal"]+"@"+psummary["catalog_sha256"]
+            sid=insert(r,"sv.native_pokemon."+r["role"],key,ref)
+            pok.execute("INSERT INTO native_pokemon_catalog VALUES(?,?,?,?,?,?,?,?)",(int(r["ordinal"]),int(r["species_id"]),int(r["form_id"]),int(r["gender_raw"]),r["role"],sid,r["source_path"],r["evidence"]))
+    with (dbroot/"ItemIconMapping.csv").open(encoding="utf-8",newline="") as f:
+        for r in csv.DictReader(f):
+            insert(r,"sv.native_item_id",r["item_id"],isummary["source"]+"#"+r["item_id"]+"@"+isummary["source_sha256"])
+    return {"source_mappings":cat.execute("SELECT COUNT(*) FROM source_mapping").fetchone()[0],
+            "confirmed_source_mappings":cat.execute("SELECT COUNT(*) FROM source_mapping WHERE evidence_level='CONFIRMED'").fetchone()[0],
+            "confirmed_business_mappings":cat.execute("SELECT COUNT(*) FROM business_mapping WHERE evidence_level='CONFIRMED'").fetchone()[0],
+            "pokemon":psummary,"items":isummary}
+
+def build(root,out,expected=None,prefixes=(),metadata_only=False,native_mappings=False,flatc="flatc"):
     root,out=root.resolve(),out.resolve()
     if out==root or out.is_relative_to(root) or root.is_relative_to(out):
         raise ValueError("output must be disjoint from source tree")
@@ -158,6 +199,7 @@ def build(root,out,expected=None,prefixes=(),metadata_only=False):
         with (dbroot/"category-summary.csv").open("w",encoding="utf-8",newline="") as f:
             w=csv.writer(f);w.writerow(["category","status","count"])
             w.writerows((cat,status,count) for (cat,status),count in sorted(categories.items()))
+        mapping_summary=attach_native_mappings(root,dbroot,dbs,flatc) if native_mappings else None
         for conn in dbs.values():
             if conn.execute("PRAGMA integrity_check").fetchone()[0]!="ok" or conn.execute("PRAGMA foreign_key_check").fetchone():
                 raise ValueError("database integrity failed")
@@ -173,6 +215,10 @@ def build(root,out,expected=None,prefixes=(),metadata_only=False):
             conn.close()
         dbs.clear()
         summary=dict(game="SV",source_version=VERSION,source_edition=EDITION,schema_version=SCHEMA,native_count=len(rows),expected_native=expected,duplicate_records=duplicates,native_manifest_complete=expected is not None and len(rows)==expected,image_status=dict(statuses),exported_images=exported,confirmed_business_mappings=0,scope=list(prefixes),metadata_only=metadata_only,pixel_equivalence_proven=False,complete=False,domains={"images":"PARTIAL","models":"PLANNED","maps":"PLANNED","pokemon":"PLANNED","localization":"PLANNED"})
+        if mapping_summary:
+            summary["native_mapping_summary"]=mapping_summary
+            summary["confirmed_business_mappings"]=mapping_summary["confirmed_business_mappings"]
+            summary["domains"]["pokemon"]="PARTIAL"
         dump(dbroot/"summary.json",summary)
         for module in ("SVImageResources","SVModelResources","SVMapResources"):
             dump(tmp/module/"manifest.json",dict(schema_version=SCHEMA,game="SV",source_version=VERSION,source_edition=EDITION,status="PARTIAL" if module=="SVImageResources" else "PLANNED",asset_count=exported if module=="SVImageResources" else 0,catalog="../SVResourceDatabase/catalog.sqlite"))
@@ -195,8 +241,10 @@ def main():
     p.add_argument("--expected-native",type=int)
     p.add_argument("--prefix",action="append",default=[])
     p.add_argument("--metadata-only",action="store_true")
+    p.add_argument("--native-mappings",action="store_true")
+    p.add_argument("--flatc",default="flatc")
     a=p.parse_args()
-    print(json.dumps(build(a.root,a.out,a.expected_native,a.prefix,a.metadata_only),ensure_ascii=False,indent=2))
+    print(json.dumps(build(a.root,a.out,a.expected_native,a.prefix,a.metadata_only,a.native_mappings,a.flatc),ensure_ascii=False,indent=2))
 
 if __name__=="__main__":
     main()
