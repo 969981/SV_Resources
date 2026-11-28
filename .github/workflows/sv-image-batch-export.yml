@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'scripts/resource_pipeline/SVImageBatchExport.py'
+      - 'scripts/resource_pipeline/SVImageBatchCatalog.py'
+      - 'scripts/resource_pipeline/SVCompleteResourceCore.py'
       - 'scripts/resource_pipeline/SVUIArchiveCore.py'
       - 'scripts/resource_pipeline/SVImageResourceCore.py'
       - 'scripts/resource_pipeline/SVArchiveCore.py'
@@ -77,6 +79,16 @@ jobs:
           }
           python @arguments
           exit $LASTEXITCODE
+      - name: Validate standard resource database import
+        shell: pwsh
+        run: |
+          $root = "Unpack/4.0.0/romfs/arc/data.trpfs"
+          $batch = Join-Path $env:RUNNER_TEMP "sv-batch"
+          $out = Join-Path $env:RUNNER_TEMP "SVCompleteResources"
+          python -m scripts.resource_pipeline.SVCompleteResourceCore --root $root --out $out --expected-native 408641 --batch-root $batch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "import json,pathlib,os; p=pathlib.Path(os.environ['RUNNER_TEMP']); a=json.loads((p/'sv-batch/evidence/summary.json').read_text()); b=json.loads((p/'SVCompleteResources/manifest.json').read_text()); assert b['exported_images']==a['counts'].get('PNG_STRUCTURE_VERIFIED',0); assert b['batch_import']['native_textures']>0; print(json.dumps(b['batch_import'],indent=2))"
+          exit $LASTEXITCODE
       - name: Write job summary
         if: always()
         shell: pwsh
@@ -92,6 +104,8 @@ jobs:
         if: always()
         with:
           name: sv-batch-${{ matrix.group }}-evidence
-          path: ${{ runner.temp }}/sv-batch/evidence/
+          path: |
+            ${{ runner.temp }}/sv-batch/evidence/
+            ${{ runner.temp }}/SVCompleteResources/manifest.json
           if-no-files-found: warn
           retention-days: 14
