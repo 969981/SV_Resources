@@ -111,7 +111,17 @@ def attach_native_mappings(root,dbroot,dbs,flatc):
         sid=found[0]
         level="CONFIRMED" if row["evidence"] in ("NATIVE_CATALOG_REFERENCE","NATIVE_ITEM_ICON_REFERENCE") else "CANDIDATE"
         cat.execute("INSERT OR IGNORE INTO source_mapping VALUES(?,?,?,?,?)",(sid,namespace,bid,level,evidence_ref))
-        for (rid,) in cat.execute("SELECT resource_id FROM asset WHERE source_id=?",(sid,)).fetchall():
+        # Source-level references cannot identify individual atlas members.
+        batch_table=cat.execute("SELECT 1 FROM sqlite_master WHERE name='native_image_texture'").fetchone()
+        if batch_table:
+            assets=cat.execute("""SELECT a.resource_id FROM asset a JOIN native_image_texture t USING(resource_id)
+                JOIN native_image_member m USING(member_id)
+                WHERE a.source_id=? AND m.member_chain='[0]' AND m.member_offset=0
+                  AND m.member_size=(SELECT size_bytes FROM native_resource WHERE source_id=?)
+                  AND m.texture_count=1 AND m.magic='424e5458'""",(sid,sid)).fetchall()
+        else:
+            assets=cat.execute("SELECT resource_id FROM asset WHERE source_id=?",(sid,)).fetchall()
+        for (rid,) in assets:
             cat.execute("INSERT OR IGNORE INTO business_mapping VALUES(?,?,?,?,?)",(rid,namespace,bid,level,evidence_ref))
         return sid
     with (dbroot/"PokemonIconMapping.csv").open(encoding="utf-8",newline="") as f:
@@ -128,7 +138,7 @@ def attach_native_mappings(root,dbroot,dbs,flatc):
             "confirmed_business_mappings":cat.execute("SELECT COUNT(*) FROM business_mapping WHERE evidence_level='CONFIRMED'").fetchone()[0],
             "pokemon":psummary,"items":isummary}
 
-def build(root,out,expected=None,prefixes=(),metadata_only=False,native_mappings=False,flatc="flatc"):
+def build(root,out,expected=None,prefixes=(),metadata_only=False,native_mappings=False,flatc="flatc",batch_roots=()):
     root,out=root.resolve(),out.resolve()
     if out==root or out.is_relative_to(root) or root.is_relative_to(out):
         raise ValueError("output must be disjoint from source tree")
@@ -168,7 +178,7 @@ def build(root,out,expected=None,prefixes=(),metadata_only=False,native_mappings
                 ext=p.suffix.lower()
                 if ext!=".bntx" and not (p.parts[:2]==("appli","data") and ext in (".arc",".sarc")):
                     continue
-                selected=not metadata_only and (not prefixes or any(row["path"]==x or row["path"].startswith(x+"/") for x in prefixes))
+                selected=not batch_roots and not metadata_only and (not prefixes or any(row["path"]==x or row["path"].startswith(x+"/") for x in prefixes))
                 r=inspect(root,row,selected)
                 cat=category(r["category"])
                 status=r["status_image"]
@@ -199,6 +209,11 @@ def build(root,out,expected=None,prefixes=(),metadata_only=False,native_mappings
         with (dbroot/"category-summary.csv").open("w",encoding="utf-8",newline="") as f:
             w=csv.writer(f);w.writerow(["category","status","count"])
             w.writerows((cat,status,count) for (cat,status),count in sorted(categories.items()))
+        batch_summary=None
+        if batch_roots:
+            from .SVImageBatchCatalog import import_batches
+            batch_summary=import_batches(tmp,dbs,batch_roots,identity)
+            exported+=batch_summary["exported_images"]
         mapping_summary=attach_native_mappings(root,dbroot,dbs,flatc) if native_mappings else None
         for conn in dbs.values():
             if conn.execute("PRAGMA integrity_check").fetchone()[0]!="ok" or conn.execute("PRAGMA foreign_key_check").fetchone():
@@ -215,6 +230,8 @@ def build(root,out,expected=None,prefixes=(),metadata_only=False,native_mappings
             conn.close()
         dbs.clear()
         summary=dict(game="SV",source_version=VERSION,source_edition=EDITION,schema_version=SCHEMA,native_count=len(rows),expected_native=expected,duplicate_records=duplicates,native_manifest_complete=expected is not None and len(rows)==expected,image_status=dict(statuses),exported_images=exported,confirmed_business_mappings=0,scope=list(prefixes),metadata_only=metadata_only,pixel_equivalence_proven=False,complete=False,domains={"images":"PARTIAL","models":"PLANNED","maps":"PLANNED","pokemon":"PLANNED","localization":"PLANNED"})
+        if batch_summary:
+            summary["batch_import"]=batch_summary
         if mapping_summary:
             summary["native_mapping_summary"]=mapping_summary
             summary["confirmed_business_mappings"]=mapping_summary["confirmed_business_mappings"]
@@ -243,8 +260,9 @@ def main():
     p.add_argument("--metadata-only",action="store_true")
     p.add_argument("--native-mappings",action="store_true")
     p.add_argument("--flatc",default="flatc")
+    p.add_argument("--batch-root",type=Path,action="append",default=[])
     a=p.parse_args()
-    print(json.dumps(build(a.root,a.out,a.expected_native,a.prefix,a.metadata_only,a.native_mappings,a.flatc),ensure_ascii=False,indent=2))
+    print(json.dumps(build(a.root,a.out,a.expected_native,a.prefix,a.metadata_only,a.native_mappings,a.flatc,a.batch_root),ensure_ascii=False,indent=2))
 
 if __name__=="__main__":
     main()
