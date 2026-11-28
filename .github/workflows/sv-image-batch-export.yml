@@ -1,0 +1,97 @@
+name: SV image batch export (SV-I01–05)
+on:
+  pull_request:
+    paths:
+      - 'scripts/resource_pipeline/SVImageBatchExport.py'
+      - 'scripts/resource_pipeline/SVUIArchiveCore.py'
+      - 'scripts/resource_pipeline/SVImageResourceCore.py'
+      - 'scripts/resource_pipeline/SVArchiveCore.py'
+      - 'tests/test_sv_image_batch_export.py'
+      - 'tools/SV.BntxExport/**'
+      - '.github/workflows/sv-image-batch-export.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  batch:
+    name: SV-I batch (${{ matrix.group }})
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: sample
+            source: |
+              /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/data/bag/bag_pp_00.arc
+              /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/data/status/status_poke_ribbon_00.arc
+          - group: pokemon
+            source: |
+              /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/pokemon/data/**/icon/
+          - group: items
+            source: |
+              /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/tex/icon_item/
+          - group: ribbons
+            source: |
+              /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/tex/icon_ribbon/
+          - group: ui
+            source: |
+              /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/data/**/*.arc
+              /Unpack/4.0.0/romfs/arc/data.trpfs/virtual/appli/data/**/*.sarc
+    steps:
+      - name: Enable long native paths
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/resource_pipeline/
+            /tests/test_sv_image_batch_export.py
+            /tools/SV.BntxExport/
+            /tools/gftool/NxMiddleware/BnTxx/
+            /Unpack/4.0.0/romfs/arc/data.trpfs/_index/export.jsonl
+            /Unpack/4.0.0/romfs/arc/data.trpfs/_index/batches/
+            ${{ matrix.source }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        if: matrix.group != 'ui'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Batch regression tests
+        run: python -m unittest discover -s tests -p test_sv_image_batch_export.py -v
+      - name: Build pinned decoder once
+        if: matrix.group != 'ui'
+        run: dotnet build tools/SV.BntxExport/SV.BntxExport.csproj -c Release
+      - name: Process native containers
+        shell: pwsh
+        run: |
+          $root = "Unpack/4.0.0/romfs/arc/data.trpfs"
+          $out = Join-Path $env:RUNNER_TEMP "sv-batch"
+          $group = "${{ matrix.group }}"
+          $arguments = @("-m", "scripts.resource_pipeline.SVImageBatchExport", "--root", $root, "--out", $out, "--group", $group)
+          if ($group -ne "ui") {
+            $arguments += @("--decoder", "tools/SV.BntxExport/bin/Release/net10.0-windows/SV.BntxExport.exe")
+          }
+          python @arguments
+          exit $LASTEXITCODE
+      - name: Write job summary
+        if: always()
+        shell: pwsh
+        run: |
+          $summary = Join-Path $env:RUNNER_TEMP "sv-batch/evidence/summary.json"
+          if (Test-Path $summary) {
+            Add-Content $env:GITHUB_STEP_SUMMARY '### Native batch evidence'
+            Add-Content $env:GITHUB_STEP_SUMMARY '~~~~json'
+            Get-Content $summary | Add-Content $env:GITHUB_STEP_SUMMARY
+            Add-Content $env:GITHUB_STEP_SUMMARY '~~~~'
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sv-batch-${{ matrix.group }}-evidence
+          path: ${{ runner.temp }}/sv-batch/evidence/
+          if-no-files-found: warn
+          retention-days: 14
