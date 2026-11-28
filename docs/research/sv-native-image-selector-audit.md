@@ -102,3 +102,14 @@ PR #108 head 0c1cb56 九个工作流均通过。Actions 46104202539 三项成功
 013F728C -> 01DC0D88/01DC3390/01DC43F8 -> 00CF9884 字符串句柄 -> 01DC1B80。后者先 0181E6B8 比较路径 hash，必要时 014ACDD4 重置旧请求；再 011A6B30 规范化 data/ 路径并构建描述符，按 DAT_04836760 +0x2A0/+0x2A8 的指针数组选对象，调用 010614BC(object,descriptor,0)。010614BC 对路径 hash 与 mode 比较并更新对象 +0x40 指向的 pending 描述符；对象 +0xA0/+0xA4/+0x1E4 参与请求状态。014E6800 也进入 0181E6B8/010614BC。未证明实际 BNTX 解码、材质或纹理绑定。00A655BC/00A6608C/00A4DBBC/01DC1B80/010614BC/011A6B30/014E6800 双版 C 函数体完全相同（排除前四行版本头）。
 
 0214ACE8 真实 128 条指令中 0214AD1C BL 0104B474（查找对象），0214AD84 BL 0104C208（复制容器），0214ADD8..0214AE10 FNV-1a64 字符串 hash，随后按 bucket 数及 key 查找；条件分支可至 0214C4E4，原 0x200 窗口不足以闭合 CFG。暂未找到与 00A65EBC 的直接数据流。后续应扩大有界 CFG、追 010614BC pending 请求消费者以及 DrawData +0x08/+0x0C 的最终绘制入口。不得晋升纹理 ordinal 映射或宣称 UI parity。
+
+
+## R7：Pending 描述符、双槽位与 DrawData 消费者搜索（2026-11-28）
+
+02169C28 确认 active index = u32(object+0xA0)，范围 0..1；返回 *(object+0x60+index*0x20)+0x68。02169B78 按 DAT_04836760 管理器 +0x2A0/+0x2A8 数组索引获取该描述符，复制 qword 0..4 与 +0x28 u32，引用计数持有 qword 0/4；越界返回空描述符与 FNV offset basis。010614BC 写入 *(object+0x40) 的同类字段和 +0x30 mode。+0x2C 尚未确认。路径、hash、长度、句柄名称依据 011A6B30，保留候选语义；不是宣称完整结构大小。
+
+010614BC 去重：flag +0x1E4 非零时清零并直接写 pending；flag 为零，state +0xA4=0 直接写，=1 取与 +0xA0 相反槽位，=2 取当前槽位（范围检查）；其他非零 state 返回 0。比较 slot resource hash 与 mode(+0x98)，并检查 pending 的 hash/mode；满足条件返回 0，否则复制描述符返回 1。没有证据表明 1 即加载完成。014ACDD4 在 +0xA8/+0xB0 有效时，通过 0113CA0C (vtable +0x50/+0x58) 获取对象，将 object+0xC8 写入其 +0x18 指针指向的 index*0x10+8 条目（index=object+0xC0），置 +0x1E4=1。不是已证实释放/清空所有请求。双槽位是已证实布局，GPU 双缓冲语义未确认。
+
+00A655BC 根据 mode 0/1/2 检查 Personal 记录 vtable slot 4/5/6（offset 8/10/12），00A65D24 读取 species record 对应的三个 form bitmask (+0x18/+0x1C/+0x20)；遍历 form、gender、两个标志位；构造 DrawData 列表后按 form/variant 寻找选中位置。不能把 mode 直接命名为游戏版本或图标大小。02169C28/02169B78/014ACDD4/00A65D24/0113CA0C/011A6EB8/01221998 两版 C 函数体（除头四行）完全一致。
+
+新增 SVNativeDrawRequestAudit.py，固定双 ELF SHA，Capstone 5.0.3 逐指令解码，0214ACE8 起 0x1A00 有界直接 CFG，区分未跟随的调用/间接分支/区域外边；12 个目标原生 B/BL 调用点及 C 两跳调用引用，另筛同变量 +0x40、+0xA0/+0xA4 等共现候选。输出 callback-reachable-instructions.jsonl、callback-cfg-edges.jsonl、request-field-candidates.jsonl、draw-request-callers.jsonl、draw-request-branches.jsonl、summary.json。测试检查有界 CFG 和不同对象变量不混合。新脚本与测试、工作流均已提交；尚未取得新 CI 产物，因此 pending 执行器及 DrawData 最终绘制消费者仍未闭合。字段共现不是对象身份，直接 CFG 不是完整运行时控制流。
