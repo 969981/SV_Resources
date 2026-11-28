@@ -113,3 +113,14 @@ PR #108 head 0c1cb56 九个工作流均通过。Actions 46104202539 三项成功
 00A655BC 根据 mode 0/1/2 检查 Personal 记录 vtable slot 4/5/6（offset 8/10/12），00A65D24 读取 species record 对应的三个 form bitmask (+0x18/+0x1C/+0x20)；遍历 form、gender、两个标志位；构造 DrawData 列表后按 form/variant 寻找选中位置。不能把 mode 直接命名为游戏版本或图标大小。02169C28/02169B78/014ACDD4/00A65D24/0113CA0C/011A6EB8/01221998 两版 C 函数体（除头四行）完全一致。
 
 新增 SVNativeDrawRequestAudit.py，固定双 ELF SHA，Capstone 5.0.3 逐指令解码，0214ACE8 起 0x1A00 有界直接 CFG，区分未跟随的调用/间接分支/区域外边；12 个目标原生 B/BL 调用点及 C 两跳调用引用，另筛同变量 +0x40、+0xA0/+0xA4 等共现候选。输出 callback-reachable-instructions.jsonl、callback-cfg-edges.jsonl、request-field-candidates.jsonl、draw-request-callers.jsonl、draw-request-branches.jsonl、summary.json。测试检查有界 CFG 和不同对象变量不混合。新脚本与测试、工作流均已提交；尚未取得新 CI 产物，因此 pending 执行器及 DrawData 最终绘制消费者仍未闭合。字段共现不是对象身份，直接 CFG 不是完整运行时控制流。
+
+
+## R8：DrawData 导航消费者及状态写入者筛选（2026-11-28）
+
+Actions 46106241005 双版 draw-request artifact 已实际下载：Scarlet 15247329190 / Violet 15247319241。各 354 字段候选、57 个直接 C caller、437 C reference rows、300 原生 B/BL、1664 bounded reachable instructions、1946 CFG edges、136 未跟随边。callback-cfg-edges、callback-reachable-instructions、draw-request-branches 三份 JSONL 字节一致；C 文本报告含各版本 SHA，不宣称字节一致。1664 等于整个 0x1A00 窗口指令数，有界遍历并未证明完整函数边界；间接调用、noreturn 及异常路径需继续验证。
+
+00A655BC 三个直接上层：00A4D72C 从 owner+0x2C+species*0x18 生成 owner+0x61E8 的数组，将首字节选中位置复制到 owner+0x622A；00A4E2B0 根据列表长度以 (old+1)%count 前进；00A4E7FC 以 (old+count-1)%count 后退；当前列表索引在 owner+0x6228。普通分支 mode=0/1/2 选择 owner+0x6098/+0x6108/+0x6178 列表；另一分支 owner+0x64B8 非零，读取 owner+0x6480/+0x6488 的 32-byte records 并经 00A4E450，重置两个 DrawData index。上述为导航与选择数据消费，尚非最终绘制消费者。
+
+资源请求：0106148C 是 manager+0x2A0/+0x2A8 的索引提交包装；02169CA8 同一数组的刷新包装。014ACC4C 先在旧关联有效时调用 014ACDD4，更新 +0xA8/+0xB0/+0xC0，然后读取下层 +0x18 数组第 index*0x10+8 项并保存到 +0xC8；014ACDD4 将 +0xC8 写回该项并设置 +0x1E4。这支持关联条目原值保存/恢复，不能据此命名为纹理指针。0181E2BC 和 00A6F134 分别调用数组 index 0xAA/0xAF 的 010614BC，mode=0。0214C514 创建/复制 descriptor 字段至新对象 +0x40..+0x58，调用 owner vtable+0x120 和 +0x80；未证明它是 Pokemon texture binding。
+
+本轮排除 0087A310（字段为连续参数输入）、0078FD58（序列化字段读取）、015C52EC（uint32 指针索引被误当字节偏移）、02F12390（float 字段）、0323D260（指针结构）等共现候选。尚未确认真正的 +0xA0/+0xA4 写入者。新增 SVNativeRequestStateWriterAudit.py：SHA 固定双 ELF 扫描 STR/STUR W/X、STP W 偏移形式的真实 store，排除 SP，分别标记写覆盖 +0xA0/+0xA4 的地址、原始字、基址寄存器与附近函数，排名保留所有候选，前 80 个附机器码上下文。测试覆盖单独/成对写入及排除 LDR/SP。此扫描仍不涵盖所有别名、寄存器偏移及间接写入，最近 C entry 不是已证明的函数边界。新工作流待验收，禁止宣称完整生命周期、最终绘制或纹理映射完成。
