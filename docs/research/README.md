@@ -144,3 +144,5 @@ Keep evidence statuses visible. Do not present planned work as completed.
 - [SVCompleteResources 标准资源目录](sv-complete-resource-layout.md) — 与 ZA 对齐的图像、模型、地图、数据库输出契约及原版路径。
 
 - [SV 原生图像映射与 UI 图集](sv-image-native-mapping.md) — Catalog、ItemData、BNTX 多纹理与 SARC 原生证据及标准交付关联。
+
+- [SV-I14–17 双 ELF 原生图像选择器与 PKHeX ID 桥接](sv-native-image-selector-audit.md) — 固定双 ELF、ARM64 字符串引用及 Ghidra 调用候选、独立 PKHeX 参考导出；原生语义尚待证据闭合。
